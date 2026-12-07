@@ -38,11 +38,11 @@
     "ios:store-media": "npm run ios:shots && npm run ios:previews && node scripts/upload-store-media.mjs --replace-ios --replace-mac"
   },
   "dependencies": {
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/browser": "^8.0.5",
-    "@capacitor/cli": "^8.5.3",
-    "@capacitor/core": "^8.5.3",
-    "@capacitor/ios": "^8.5.3",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
     "@pinia/nuxt": "^0.11.3",
     "dompurify": "^3.4.16",
     "masto": "^7.12.0",
