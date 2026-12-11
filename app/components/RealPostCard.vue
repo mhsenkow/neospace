@@ -179,6 +179,19 @@ const safeDisplayName = computed(() => {
   const raw = displayStatus.value.account.displayName || displayStatus.value.account.username || ''
   return sanitizeDisplayName(emojify(raw, accountEmojis.value), nameEmojiUrls.value)
 })
+const avatarFailed = ref(false)
+watch(
+  () => displayStatus.value.account?.avatar,
+  () => {
+    avatarFailed.value = false
+  },
+)
+const avatarInitials = computed(() => {
+  const name = (displayStatus.value.account?.displayName || displayStatus.value.account?.username || '').trim()
+  const parts = name.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase()
+  return (name.slice(0, 2) || '?').toUpperCase()
+})
 const showTranslation = ref(false)
 const translationHtml = ref<string | null>(null)
 const translationSpoiler = ref<string | null>(null)
@@ -1637,12 +1650,15 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             @click="openProfile(displayStatus.account.acct, $event)"
           >
             <img
+              v-if="displayStatus.account.avatar && !avatarFailed"
               :src="displayStatus.account.avatar"
               alt=""
               class="status-avatar"
               loading="lazy"
               decoding="async"
+              @error="avatarFailed = true"
             />
+            <span v-else class="status-avatar status-avatar--fallback" aria-hidden="true">{{ avatarInitials }}</span>
           </button>
           <a
             v-else
@@ -1653,12 +1669,15 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             :aria-label="`View profile of ${displayStatus.account.displayName || displayStatus.account.username} (${accountHandle})`"
           >
             <img
+              v-if="displayStatus.account.avatar && !avatarFailed"
               :src="displayStatus.account.avatar"
               alt=""
               class="status-avatar"
               loading="lazy"
               decoding="async"
+              @error="avatarFailed = true"
             />
+            <span v-else class="status-avatar status-avatar--fallback" aria-hidden="true">{{ avatarInitials }}</span>
           </a>
           <Transition name="follow-badge">
             <button
@@ -2455,6 +2474,19 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   @media (min-width: 400px) {
     width: 40px;
     height: 40px;
+  }
+
+  &--fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--neo-bg-elevated, var(--neo-bg-secondary));
+    border: 1px solid var(--neo-border);
+    color: var(--neo-text-secondary);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    user-select: none;
   }
 }
 

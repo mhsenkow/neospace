@@ -37,6 +37,26 @@ function hashId(input: string): string {
   return `rss_${(h >>> 0).toString(36)}`
 }
 
+function buildRssMonogramAvatar(label: string, seed: string): string {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  const hue = (h >>> 0) % 360
+  const initials =
+    label
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() || '')
+      .join('')
+      .slice(0, 2) || 'R'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="hsl(${hue} 42% 32%)"/><text x="40" y="42" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="30" font-weight="700">${escapeHtml(initials)}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
 function fakeAccount(item: RssItem, feedTitle: string, siteUrl: string): mastodon.v1.Account {
   const host = hostOf(item.url || siteUrl)
   const username =
@@ -45,11 +65,13 @@ function fakeAccount(item: RssItem, feedTitle: string, siteUrl: string): mastodo
     'feed'
   const acct = `${username}@${host}`
   const now = item.publishedAt || new Date().toISOString()
+  const displayName = item.authorName || feedTitle
+  const avatar = buildRssMonogramAvatar(displayName || host, host)
   return {
     id: hashId(`acct:${acct}`),
     username,
     acct,
-    displayName: item.authorName || feedTitle,
+    displayName,
     locked: false,
     bot: false,
     discoverable: true,
@@ -57,8 +79,8 @@ function fakeAccount(item: RssItem, feedTitle: string, siteUrl: string): mastodo
     createdAt: now,
     note: '',
     url: siteUrl || item.url || `https://${host}`,
-    avatar: '',
-    avatarStatic: '',
+    avatar,
+    avatarStatic: avatar,
     header: '',
     headerStatic: '',
     followersCount: 0,

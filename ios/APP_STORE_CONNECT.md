@@ -56,7 +56,7 @@ Demo: any public Mastodon account the reviewer owns. No LoomSpace credentials.
 Privacy: https://neospace.ibm.io/privacy
 
 ## Build / encryption
-- Marketing version **1.0**, build **7** (bump `CURRENT_PROJECT_VERSION` in Xcode)  
+- Marketing version **1.0**, build **8** (bump `CURRENT_PROJECT_VERSION` in Xcode)  
 - `ITSAppUsesNonExemptEncryption` = false (HTTPS only)
 - Microphone / Photos usage strings are set for voice notes and media attachments
 - Mac TestFlight uses this same iOS IPA (`isIosBuildMacAppStoreCompatible`)
