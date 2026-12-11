@@ -140,6 +140,11 @@ const openProfile = (acct: string | undefined | null, e?: Event) => {
   if (!acct) return
   if (e && typeof e.preventDefault === 'function') e.preventDefault()
   if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
+  if (isRssItem.value) {
+    const target = displayStatus.value.account?.url || statusUrl.value
+    if (target) window.open(target, '_blank', 'noopener,noreferrer')
+    return
+  }
   const handle = acct.replace(/^@/, '')
   if (props.columnId && columnsStore.isMultiColumn && instancesStore.hasAuthenticatedInstance) {
     columnsStore.peekProfileInColumn(props.columnId, handle)
