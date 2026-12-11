@@ -30,6 +30,8 @@ export interface ConnectedInstanceInfo {
     minExpiration?: number
     maxExpiration?: number
   }
+  /** From v2 instance configuration.urls.streaming (wss://...) */
+  streamingUrl?: string
   /** Software + feature flags, detected once when the instance is probed */
   capabilities?: ServerCapabilities
   /** When capabilities/limits were last mapped from /api/v2/instance */
@@ -88,7 +90,14 @@ export interface V2InstanceConfigSource extends ServerMetadata {
   title?: string
   description?: string | null
   thumbnail?: { url?: string | null } | null
+  /** Legacy v1 Pleroma/Akkoma/Sharkey character limit fallback */
+  maxTootChars?: number | null
+  max_toot_chars?: number | null
   configuration?: ServerMetadata['configuration'] & {
+    urls?: {
+      streaming?: string | null
+      streamingApi?: string | null
+    } | null
     statuses?: {
       maxCharacters?: number
       maxMediaAttachments?: number
@@ -157,6 +166,19 @@ export function urlWeightFor(
   return 23
 }
 
+/** Normalize a server's advertised streaming endpoint to a safe wss:// origin URL. */
+export function normalizeStreamingUrl(raw: string | null | undefined): string | undefined {
+  if (!raw || typeof raw !== 'string') return undefined
+  try {
+    const u = new URL(raw.trim())
+    if (u.protocol === 'https:') u.protocol = 'wss:'
+    if (u.protocol !== 'wss:') return undefined
+    return u.origin
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Map a v2 instance document to the cached per-account shape.
  * Pass `prev` on refresh so branding falls back to what we already knew.
@@ -167,19 +189,26 @@ export function mapInstanceConfig(
 ): ConnectedInstanceInfo {
   const cfg = info.configuration
   const capabilities = detectServerCapabilities(info)
+  const streamingUrl =
+    normalizeStreamingUrl(cfg?.urls?.streaming ?? cfg?.urls?.streamingApi) ?? prev?.streamingUrl
   return {
     ...(prev || {}),
     title: info.title || prev?.title,
     thumbnail: info.thumbnail?.url || prev?.thumbnail,
     description: info.description || prev?.description,
     // A refresh that omits a limit keeps what we already knew (never silently resets to defaults)
-    maxCharacters: cfg?.statuses?.maxCharacters ?? prev?.maxCharacters,
+    maxCharacters:
+      cfg?.statuses?.maxCharacters ??
+      info.maxTootChars ??
+      info.max_toot_chars ??
+      prev?.maxCharacters,
     maxMediaAttachments: cfg?.statuses?.maxMediaAttachments ?? prev?.maxMediaAttachments,
     urlWeight: urlWeightFor(cfg?.statuses?.charactersReservedPerUrl, capabilities.software),
     maxProfileFields: cfg?.accounts?.maxProfileFields ?? prev?.maxProfileFields,
     imageSizeLimit: cfg?.mediaAttachments?.imageSizeLimit ?? prev?.imageSizeLimit,
     videoSizeLimit: cfg?.mediaAttachments?.videoSizeLimit ?? prev?.videoSizeLimit,
     mediaDescriptionLimit: cfg?.mediaAttachments?.descriptionLimit ?? prev?.mediaDescriptionLimit,
+    streamingUrl,
     polls: cfg?.polls
       ? {
           maxOptions: cfg.polls.maxOptions ?? prev?.polls?.maxOptions,

@@ -274,7 +274,7 @@ watch(prefersReducedMotion, (v) => {
   reducedMotion = v
 })
 let balls: BallRuntime[] = []
-let identityToBall = new Map<string, BallRuntime>()
+const identityToBall = new Map<string, BallRuntime>()
 let clockStart = 0
 let sharedHaloMat: InstanceType<ThreeMod['MeshBasicMaterial']> | null = null
 let sharedSparkMat: InstanceType<ThreeMod['MeshBasicMaterial']> | null = null

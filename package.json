@@ -21,7 +21,7 @@
     "typecheck": "tsc -p functions/tsconfig.json --noEmit",
     "typecheck:e2e": "tsc -p e2e/tsconfig.json --noEmit",
     "typecheck:app": "nuxt typecheck",
-    "lint:rules": "eslint app functions scripts e2e --max-warnings=0",
+    "lint:rules": "eslint app functions shared scripts e2e tests --max-warnings=0",
     "lint": "npm run lint:rules && npm run typecheck && npm run typecheck:e2e && npm run typecheck:app",
     "check": "npm run lint:rules && npm run typecheck && npm run typecheck:e2e && npm run typecheck:app && npm test",
     "budget": "node scripts/precache-budget.mjs",

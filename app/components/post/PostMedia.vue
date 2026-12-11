@@ -5,7 +5,8 @@
  * attachments sit in a grid / swipe carousel behind the sensitive-media gate.
  */
 import type { mastodon } from 'masto'
-import { gifvAutoplay } from '~/utils/gifvAutoplay'
+import PostVideoPlayer from '~/components/post/PostVideoPlayer.vue'
+import { blurhashGradient, focusToObjectPosition, type MediaFocus } from '~/utils/mediaLoupe'
 
 withDefaults(
   defineProps<{
@@ -27,9 +28,7 @@ const emit = defineEmits<{
   reveal: []
 }>()
 
-const vGifvAutoplay = gifvAutoplay
-
-type MediaSize = { width?: number | null; height?: number | null }
+type MediaSize = { width?: number | null; height?: number | null; duration?: number | null }
 /** Reserve the box before the image loads: original → small → 16:9 default. */
 const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
   const meta = media.meta as { original?: MediaSize; small?: MediaSize } | null | undefined
@@ -39,6 +38,34 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
     if (w && h && w > 0 && h > 0) return `${w} / ${h}`
   }
   return '16 / 9'
+}
+
+const mediaImageStyle = (media: mastodon.v1.MediaAttachment, includeAspect: boolean) => {
+  const meta = media.meta as { focus?: MediaFocus | null } | null | undefined
+  const objectPosition = focusToObjectPosition(meta?.focus)
+  const backgroundImage = blurhashGradient(media.blurhash)
+  return {
+    ...(includeAspect ? { aspectRatio: mediaAspectRatio(media) } : {}),
+    ...(objectPosition ? { objectPosition } : {}),
+    ...(backgroundImage ? { backgroundImage } : {}),
+  }
+}
+
+const mediaDurationLabel = (media: mastodon.v1.MediaAttachment): string | null => {
+  const meta = media.meta as { original?: MediaSize; length?: string | null } | null | undefined
+  const sec = meta?.original?.duration
+  if (typeof sec === 'number' && Number.isFinite(sec) && sec > 0) {
+    const mins = Math.floor(sec / 60)
+    const rem = Math.round(sec % 60)
+    return `${mins}:${rem.toString().padStart(2, '0')}`
+  }
+  return null
+}
+
+const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
+  const firstHash = items.find((m) => m.blurhash)?.blurhash
+  const grad = blurhashGradient(firstHash)
+  return grad ? { backgroundImage: grad } : undefined
 }
 </script>
 
@@ -57,7 +84,7 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
             :src="media.previewUrl ?? media.url ?? undefined"
             :alt="media.description || ''"
             class="status-media-image"
-            :style="{ aspectRatio: mediaAspectRatio(media) }"
+            :style="mediaImageStyle(media, true)"
             loading="lazy"
             decoding="async"
           />
@@ -72,17 +99,11 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
             title="No description"
           >No description</span>
         </button>
-        <video
+        <PostVideoPlayer
           v-else-if="media.type === 'video' || media.type === 'gifv'"
-          :src="media.url ?? undefined"
-          :poster="media.previewUrl ?? undefined"
-          controls
-          preload="none"
-          v-gifv-autoplay="media.type === 'gifv' && autoplayGifs"
-          :loop="media.type === 'gifv'"
-          :muted="media.type === 'gifv'"
-          playsinline
-          :aria-label="media.description?.trim() || (media.type === 'gifv' ? 'Animated image' : 'Video attachment')"
+          :media="media"
+          :autoplay-gifs="autoplayGifs"
+          :duration-label="mediaDurationLabel(media)"
           class="status-media-video"
         />
         <audio
@@ -99,9 +120,10 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
         v-if="hidden"
         type="button"
         class="status-media-cw"
+        :style="cwBackdropStyle(items)"
         @click.stop="emit('reveal')"
       >
-        <span>Sensitive media</span>
+        <span class="status-media-cw__label">Sensitive media</span>
         <span class="status-media-cw__hint">Tap to reveal</span>
       </button>
       <template v-else>
@@ -118,7 +140,7 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
                 :src="media.previewUrl ?? media.url ?? undefined"
                 :alt="media.description || ''"
                 class="status-media-image"
-                :style="carousel ? undefined : { aspectRatio: mediaAspectRatio(media) }"
+                :style="mediaImageStyle(media, !carousel)"
                 loading="lazy"
                 decoding="async"
               />
@@ -138,17 +160,11 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
                 aria-hidden="true"
               >{{ mediaIdx + 1 }}/{{ items.length }}</span>
             </button>
-            <video
+            <PostVideoPlayer
               v-else-if="media.type === 'video' || media.type === 'gifv'"
-              :src="media.url ?? undefined"
-              :poster="media.previewUrl ?? undefined"
-              controls
-              preload="none"
-              v-gifv-autoplay="media.type === 'gifv' && autoplayGifs"
-              :loop="media.type === 'gifv'"
-              :muted="media.type === 'gifv'"
-              playsinline
-              :aria-label="media.description?.trim() || (media.type === 'gifv' ? 'Animated image' : 'Video attachment')"
+              :media="media"
+              :autoplay-gifs="autoplayGifs"
+              :duration-label="mediaDurationLabel(media)"
               class="status-media-video"
             />
             <audio
@@ -177,15 +193,55 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
   &__grid {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 0.375rem;
+    gap: 2px;
+    border-radius: 12px;
+    overflow: hidden;
 
-    &:has(> *:nth-child(2)) {
+    // X 4-layout Photo Bento Grid:
+    // 2-up: symmetric 7:8 split
+    &:has(> *:nth-child(2)):not(:has(> *:nth-child(3))) {
       grid-template-columns: repeat(2, 1fr);
+
+      .status-media-image {
+        aspect-ratio: 7 / 8;
+        height: 100%;
+        border-radius: 0;
+      }
+    }
+
+    // 3-up: tall left tile spanning 2 rows + two stacked right tiles
+    &:has(> *:nth-child(3)):not(:has(> *:nth-child(4))) {
+      grid-template-columns: repeat(2, 1fr);
+      grid-template-rows: repeat(2, minmax(0, 145px));
+
+      > *:first-child {
+        grid-row: span 2;
+      }
+
+      .status-media-hit,
+      .status-media-image {
+        height: 100%;
+        border-radius: 0;
+      }
+    }
+
+    // 4-up: crisp 2x2 mosaic
+    &:has(> *:nth-child(4)) {
+      grid-template-columns: repeat(2, 1fr);
+      grid-template-rows: repeat(2, minmax(0, 145px));
+
+      .status-media-hit,
+      .status-media-image {
+        height: 100%;
+        border-radius: 0;
+      }
     }
   }
 
   &--carousel {
     overflow: visible;
+    // Threads right-bleed carousel: aligned to left content rail, bleeds past right card edge
+    margin-right: calc(var(--neo-card-pad-x, 1rem) * -1);
   }
 
   &__track {
@@ -196,14 +252,19 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
     scroll-snap-type: x mandatory;
     scroll-padding-inline: 0;
     -webkit-overflow-scrolling: touch;
+    padding-right: var(--neo-card-pad-x, 1rem);
     padding-bottom: 0.15rem;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
 
     .status-media-hit,
     .status-media-video,
     .status-media-audio {
-      flex: 0 0 85%;
-      max-width: 85%;
+      flex: 0 0 82%;
+      max-width: 82%;
       scroll-snap-align: start;
       border-radius: 12px;
       overflow: hidden;
@@ -313,7 +374,28 @@ const mediaAspectRatio = (media: mastodon.v1.MediaAttachment) => {
     max-height: calc(100dvh - 4.5rem);
   }
 
-  &:hover { opacity: 0.95; }
+  @media (hover: hover) {
+    &:hover { opacity: 0.95; }
+  }
+}
+
+.status-media-video-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.status-media-video-badge {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.45rem;
+  padding: 0.12rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, #000 62%, transparent);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  pointer-events: none;
 }
 
 .status-media-video,

@@ -31,11 +31,18 @@ export type DraftPoll = {
   hideTotals: boolean
 }
 
+export type DraftThreadSegment = {
+  text: string
+  spoiler?: string
+}
+
 export type DraftPayload = {
   text: string
   spoiler: string
   visibility: DraftVisibility | ''
   poll?: DraftPoll | null
+  threadSegments?: DraftThreadSegment[]
+  contentType?: 'text/plain' | 'text/markdown'
 }
 
 /**

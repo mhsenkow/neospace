@@ -9,6 +9,62 @@
 @use 'structural';
 @use 'themes';
 @use 'shell-chrome';
+@use 'settingsPanel' as settingsPanel;
+
+// Explicit cascade layers so tokens/themes/components/utilities compose predictably
+@layer reset, tokens, themes, components, utilities, overrides;
+
+@layer components {
+  // Single unscoped expansion of shared settings panel primitives (replaces 13 scoped copies)
+  @include settingsPanel.shared;
+
+  // Container query context for multi-column feeds and cards
+  .timeline-column,
+  .board-column {
+    container-type: inline-size;
+    container-name: loom-column;
+  }
+
+  @container loom-column (max-width: 340px) {
+    .status-card {
+      padding: 0.7rem 0.75rem;
+    }
+
+    .post-actions {
+      gap: 0.15rem;
+    }
+  }
+
+  // Threads-style inline spoiler blur-to-reveal spans (`||spoiler||`)
+  .neo-spoiler {
+    display: inline-block;
+    padding: 0 0.25rem;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--neo-text-muted) 22%, transparent);
+    color: transparent;
+    text-shadow: 0 0 8px var(--neo-text-primary);
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.18s ease, text-shadow 0.18s ease, background-color 0.18s ease;
+
+    &.neo-spoiler--revealed,
+    &:focus-visible {
+      color: inherit;
+      text-shadow: none;
+      background: color-mix(in srgb, var(--neo-accent) 10%, transparent);
+      user-select: text;
+    }
+  }
+}
+
+// Perceptual OKLCH color-mix upgrades where supported
+@supports (color: color-mix(in oklch, red, blue)) {
+  :root {
+    --neo-accent-soft: color-mix(in oklch, var(--neo-accent) 13%, transparent);
+    --neo-accent-soft-hover: color-mix(in oklch, var(--neo-accent) 20%, transparent);
+    --neo-border-subtle: color-mix(in oklch, var(--neo-border-color) 65%, transparent);
+  }
+}
 
 // Structural tokens: _structural.scss (before themes so theme overrides win).
 // Color / font / chrome themes: _themes.scss
@@ -323,7 +379,14 @@ ul, ol {
     --neo-chrome-label: var(--neo-text-tertiary);
   }
 
-  &--recessed:hover,
+  @media (hover: hover) {
+    &--recessed:hover {
+      --neo-chrome-fg: var(--neo-text-tertiary);
+      --neo-chrome-fg-strong: var(--neo-text-secondary);
+      --neo-chrome-label: var(--neo-text-primary);
+    }
+  }
+
   &--recessed:focus-within {
     --neo-chrome-fg: var(--neo-text-tertiary);
     --neo-chrome-fg-strong: var(--neo-text-secondary);
@@ -906,16 +969,7 @@ html.neo-scroll-lock body {
 
 // ============================================
 // Appearance toggles (settings → local prefs)
-// ============================================
-
-html.reduce-motion *,
-html.reduce-motion *::before,
-html.reduce-motion *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
-}
+// (html.reduce-motion lives in _structural.scss alongside the motion tokens)
 
 /* Density sets (also keeps .compact-mode as alias for dense) */
 html[data-density='roomy'] {

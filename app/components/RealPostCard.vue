@@ -68,6 +68,10 @@ import {
 import { hostnameOf } from '~/utils/instances'
 import { formatCompactCount } from '~/utils/formatCount'
 import { fetchStatusTranslation, languagesDiffer } from '~/utils/statusTranslate'
+import { extractQuoteInfo, canQuoteStatus, type QuotePreview, type StatusWithQuote } from '~/utils/quotePost'
+import { fetchStatusHistory, type StatusEditRevision } from '~/utils/statusHistory'
+import { extractPrimaryTopicTag } from '~/utils/topicTag'
+import { triggerHaptic } from '~/utils/nativeCapabilities'
 
 /** Reply couldn't import the post: say which server, and offer its own web page (does the import server-side) */
 const replyHandOff = (uri: string) => {
@@ -475,6 +479,7 @@ const triggerHeartBurst = (clientX?: number, clientY?: number) => {
     heartBurstPos.value = null
   }
   heartBurst.value = true
+  void triggerHaptic('light')
   if (heartBurstTimer) clearTimeout(heartBurstTimer)
   heartBurstTimer = setTimeout(() => {
     heartBurst.value = false
@@ -539,37 +544,52 @@ onUnmounted(() => {
   if (heartBurstTimer) clearTimeout(heartBurstTimer)
 })
 
-/** Incoming quote — native object or trailing status URL in content */
-type QuotePreview = {
-  id?: string
-  name: string
-  handle: string
-  avatar?: string | null
-  text: string
-  url?: string | null
-}
-const quotedStatus = computed((): QuotePreview | null => {
-  const s = displayStatus.value as mastodon.v1.Status & {
-    quote?: mastodon.v1.Status | null
-    quotedStatus?: mastodon.v1.Status | null
-  }
-  const q = s.quote || s.quotedStatus
-  if (q?.account) {
-    const plain =
-      showTranslation.value && quoteTranslationText.value
-        ? stripHtml(quoteTranslationText.value)
-        : stripHtml(q.content || '')
-    return {
-      id: q.id,
-      name: q.account.displayName || q.account.username,
-      handle: q.account.acct,
-      avatar: q.account.avatar,
-      text: plain.slice(0, 280),
-      url: q.url || q.uri,
+/** Incoming quote — Mastodon 4.5 FEP-044f wrapper, tombstone, or legacy object */
+const quotedStatus = computed((): QuotePreview | null =>
+  extractQuoteInfo(
+    displayStatus.value as StatusWithQuote,
+    showTranslation.value ? quoteTranslationText.value : null,
+  ),
+)
+
+const canQuote = computed(() => canQuoteStatus(displayStatus.value as StatusWithQuote))
+
+const editHistoryOpen = ref(false)
+const editHistoryLoading = ref(false)
+const editHistoryError = ref<string | null>(null)
+const editHistory = ref<StatusEditRevision[]>([])
+
+const openEditHistory = async () => {
+  editHistoryOpen.value = !editHistoryOpen.value
+  if (!editHistoryOpen.value || editHistory.value.length || editHistoryLoading.value) return
+  editHistoryLoading.value = true
+  editHistoryError.value = null
+  try {
+    const ext = props.status as ExtendedStatus
+    let baseUrl = ext._instanceUrl || ''
+    let token: string | undefined
+    if (instancesStore.hasAuthenticatedInstance) {
+      try {
+        const creds = activeCredentials()
+        if (!baseUrl || baseUrl === creds.url) {
+          baseUrl = creds.url
+          token = creds.accessToken
+        }
+      } catch {
+        /* fallback to origin */
+      }
     }
+    if (!baseUrl && displayStatus.value.url) {
+      baseUrl = new URL(displayStatus.value.url).origin
+    }
+    if (!baseUrl) throw new Error('Server origin unknown')
+    editHistory.value = await fetchStatusHistory(displayStatus.value.id, baseUrl, token)
+  } catch (e) {
+    editHistoryError.value = e instanceof Error ? e.message : 'Couldn’t load edit history'
+  } finally {
+    editHistoryLoading.value = false
   }
-  return null
-})
+}
 
 const engagementSummary = computed(() => {
   const replies = displayStatus.value.repliesCount || 0
@@ -862,6 +882,19 @@ const onShareSelect = async (id: string) => {
     void openQuoteComposer()
     return
   }
+  if (id === 'reader') {
+    const plain = stripHtml(displayStatus.value.content || '')
+    useReaderMode().openReader({
+      authorName: displayStatus.value.account?.displayName || displayStatus.value.account?.username || 'Author',
+      authorHandle: accountHandle.value,
+      authorAvatar: displayStatus.value.account?.avatar,
+      publishedAt: displayStatus.value.createdAt,
+      html: safeContent.value,
+      sourceUrl: statusUrl.value || undefined,
+      plainText: plain,
+    })
+    return
+  }
   if (id === 'original' && statusUrl.value) {
     window.open(statusUrl.value, '_blank', 'noopener,noreferrer')
   }
@@ -880,8 +913,11 @@ const shareActions = computed(() => {
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     items.push({ id: 'system', label: 'Share via…', hint: 'Messages, apps, and more' })
   }
-  if (canInteract.value) {
+  if (canInteract.value && canQuote.value) {
     items.push({ id: 'quote', label: 'Quote', hint: 'Post with your comment' })
+  }
+  if (isRssItem.value || stripHtml(displayStatus.value.content || '').length > 480) {
+    items.push({ id: 'reader', label: 'Reader view', hint: 'Clean 62ch distraction-free reading' })
   }
   if (statusUrl.value) {
     items.push({ id: 'original', label: 'Open original', hint: 'View on the author’s server' })
@@ -889,10 +925,13 @@ const shareActions = computed(() => {
   return items
 })
 
-const boostActions = computed(() => [
-  { id: 'repost', label: 'Repost', hint: 'Share to your followers' },
-  { id: 'quote', label: 'Quote', hint: 'Add your own comment' },
-])
+const boostActions = computed(() => {
+  const actions = [{ id: 'repost', label: 'Repost', hint: 'Share to your followers' }]
+  if (canQuote.value) {
+    actions.push({ id: 'quote', label: 'Quote', hint: 'Add your own comment' })
+  }
+  return actions
+})
 
 // ========================================
 // Menu
@@ -1350,11 +1389,12 @@ const openTopic = (tag: string) => {
 }
 
 const quotedStatusLanguage = computed(() => {
-  const s = displayStatus.value as mastodon.v1.Status & {
-    quote?: mastodon.v1.Status | null
-    quotedStatus?: mastodon.v1.Status | null
-  }
-  return (s.quote || s.quotedStatus)?.language || null
+  const s = displayStatus.value as StatusWithQuote
+  const raw = s.quote ?? s.quotedStatus ?? s.quoted_status
+  if (!raw || typeof raw !== 'object') return null
+  if ('language' in raw) return (raw as mastodon.v1.Status).language || null
+  const inner = (raw as { quotedStatus?: mastodon.v1.Status; quoted_status?: mastodon.v1.Status })
+  return inner.quotedStatus?.language || inner.quoted_status?.language || null
 })
 
 const canOfferTranslate = computed(
@@ -1380,7 +1420,7 @@ const handleTranslate = async () => {
     translationHtml.value = result.content
     translationSpoiler.value = result.spoilerText || null
     translationFrom.value = result.detectedSourceLanguage
-    const quotedId = quotedStatus.value?.id
+    const quotedId = quotedStatus.value?.kind === 'status' ? quotedStatus.value.id : undefined
     if (quotedId && quotedId !== displayStatus.value.id) {
       try {
         const quoted = await fetchStatusTranslation(quotedId, creds)
@@ -1432,6 +1472,7 @@ const viewThread = () => {
 }
 
 const openQuoted = (q: QuotePreview) => {
+  if (q.kind !== 'status') return
   if (q.id) {
     router.push({ path: `/status/${q.id}`, query: q.url ? { url: q.url } : undefined })
     return
@@ -1454,6 +1495,12 @@ const onContentClick = (e: MouseEvent) => {
   if (sel && !sel.isCollapsed && sel.toString().trim()) return
 
   const target = e.target as HTMLElement
+  const spoiler = target.closest<HTMLElement>('.neo-spoiler')
+  if (spoiler) {
+    e.stopPropagation()
+    spoiler.classList.toggle('neo-spoiler--revealed')
+    return
+  }
   const anchor = target.closest('a') as HTMLAnchorElement | null
   if (anchor) {
     const href = anchor.getAttribute('href') || ''
@@ -1646,9 +1693,13 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           :account-handle="accountHandle"
           :card-label-id="cardLabelId"
           :created-at="displayStatus.createdAt"
+          :edited-at="displayStatus.editedAt"
+          :topic-tag="!isFlip ? extractPrimaryTopicTag(displayStatus) : null"
           :thread-to="threadTo"
           :in-app-profile="!!(accountProfileTo || displayStatus.account?.acct)"
           @profile-click="onHeaderProfileClick"
+          @edit-history="openEditHistory"
+          @topic-click="(tag) => router.push(`/groups/${encodeURIComponent(tag)}`)"
         >
           <NeoMenu
             v-model:open="isMenuOpen"
@@ -1784,11 +1835,38 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             </button>
           </div>
 
+          <!-- Edit history drawer (inline, lazy-loaded) -->
+          <div
+            v-if="editHistoryOpen"
+            class="status-edit-history"
+            role="region"
+            aria-label="Edit history"
+            @click.stop
+          >
+            <div class="status-edit-history__head">
+              <strong>Edit history</strong>
+              <button type="button" class="status-edit-history__close" @click="editHistoryOpen = false">
+                Close
+              </button>
+            </div>
+            <p v-if="editHistoryLoading" class="status-edit-history__meta">Loading revisions…</p>
+            <p v-else-if="editHistoryError" class="status-edit-history__meta">{{ editHistoryError }}</p>
+            <ol v-else class="status-edit-history__list">
+              <li v-for="(rev, idx) in editHistory" :key="`${rev.createdAt}-${idx}`" class="status-edit-history__item">
+                <span class="status-edit-history__meta">
+                  {{ idx === 0 ? 'Original' : `Edit ${idx}` }} · <NeoTimeAgo :date="rev.createdAt" />
+                </span>
+                <p v-if="rev.spoilerText" class="status-edit-history__cw">CW: {{ rev.spoilerText }}</p>
+                <p class="status-edit-history__text">{{ rev.plainText }}</p>
+              </li>
+            </ol>
+          </div>
+
           <!-- Incoming quote embed -->
           <PostQuoteCard
             v-if="quotedStatus && !isFlip"
             :quote="quotedStatus"
-            @open="quotedStatus.url ? openQuoted(quotedStatus) : openThread()"
+            @open="quotedStatus.kind === 'status' && quotedStatus.url ? openQuoted(quotedStatus) : openThread()"
           />
 
           <!-- Link preview -->
@@ -1900,7 +1978,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 .status-card {
   position: relative;
   z-index: 0;
-  padding: 0.75rem;
+  padding: var(--neo-card-pad-y, 0.75rem) var(--neo-card-pad-x, 0.875rem);
   background: var(--neo-bg-card);
   border-radius: 4px;
   overflow: visible;
@@ -1918,18 +1996,21 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
     z-index: 30;
   }
 
-  @media (min-width: 400px) {
-    padding: 0.875rem;
-  }
-
   @media (max-width: 1023px) {
     background: var(--neo-bg-secondary);
     border: none;
     border-radius: 0;
-    padding: 0.65rem 0.35rem;
+    padding: var(--neo-card-pad-y, 0.75rem) var(--neo-card-pad-x, 1rem);
+    // Crisp Threads-style hairline divider between stacked mobile posts
+    border-bottom: 1px solid var(--neo-divider-hairline, var(--neo-border-color));
     // Solid paints only — backdrop-filter on scrolling cards blacks out iOS Safari
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+
+    // Threaded continuation cards inset their divider to the content rail
+    &--thread-bottom {
+      border-bottom-color: transparent;
+    }
   }
 
   // Full-bleed Flip slide (TikTok-ish, still LoomSpace)
@@ -1985,7 +2066,8 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
     }
 
     .status-content--clamped {
-      -webkit-line-clamp: 5;
+      // TikTok 2-line caption default in Flip mode, expanding cleanly on tap
+      -webkit-line-clamp: 2;
     }
 
     :deep(.status-media) {
@@ -2015,10 +2097,12 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 
     &.status-card--flip-media .status-content-wrap,
     &.status-card--flip-media :deep(.status-header) {
+      // Multi-stop non-linear dark scrim for >=4.5:1 legibility over bright media
       background: linear-gradient(
         to top,
-        color-mix(in srgb, var(--neo-bg-primary) 92%, transparent) 0%,
-        color-mix(in srgb, var(--neo-bg-primary) 55%, transparent) 55%,
+        color-mix(in srgb, var(--neo-bg-primary) 94%, transparent) 0%,
+        color-mix(in srgb, var(--neo-bg-primary) 78%, transparent) 38%,
+        color-mix(in srgb, var(--neo-bg-primary) 36%, transparent) 74%,
         transparent 100%
       );
     }
@@ -2286,8 +2370,8 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   gap: 0.5rem;
   font-size: 0.8125rem;
   color: var(--neo-text-muted);
-  margin-bottom: 0.5rem;
-  padding-left: 52px;
+  margin-bottom: 0.45rem;
+  padding-left: var(--neo-rail-offset, 52px);
 
   &-text {
     font-weight: 500;
@@ -2319,7 +2403,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 // Main layout
 .status-main {
   display: flex;
-  gap: 0.75rem;
+  gap: var(--neo-card-gutter, 0.75rem);
   overflow: visible;
   max-width: 100%;
 }
@@ -2329,12 +2413,8 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 36px;
+  width: var(--neo-avatar-size, 40px);
   flex-shrink: 0;
-
-  @media (min-width: 400px) {
-    width: 40px;
-  }
 }
 
 .status-avatar-wrap {
@@ -2911,6 +2991,61 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 
   .status-content {
     font-size: 1rem;
+  }
+
+  .status-edit-history {
+    margin-top: 0.5rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--neo-border-color);
+    border-radius: 10px;
+    background: var(--neo-bg-secondary);
+    font-size: 0.8125rem;
+
+    &__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.4rem;
+    }
+
+    &__close {
+      border: none;
+      background: transparent;
+      color: var(--neo-text-muted);
+      cursor: pointer;
+      font: inherit;
+    }
+
+    &__list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    &__item {
+      border-top: 1px solid var(--neo-border-color);
+      padding-top: 0.45rem;
+    }
+
+    &__meta {
+      color: var(--neo-text-muted);
+      font-size: 0.75rem;
+      margin: 0;
+    }
+
+    &__cw {
+      font-style: italic;
+      margin: 0.15rem 0;
+    }
+
+    &__text {
+      margin: 0.15rem 0 0;
+      color: var(--neo-text-primary);
+      white-space: pre-wrap;
+    }
   }
 
   // Flick on desktop (focused column): keep the full-bleed slide, not a feed card

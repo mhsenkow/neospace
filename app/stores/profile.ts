@@ -542,6 +542,31 @@ export const useProfileStore = defineStore('profile', {
     },
 
     /**
+     * Save a private Mastodon account note (`POST /api/v1/accounts/:id/note`).
+     */
+    async updatePrivateNote(accountId: string, comment: string) {
+      const client = this.getClient()
+      return await client.v1.accounts.$select(accountId).note.create({ comment })
+    },
+
+    /**
+     * Update per-account follow notification bell / hide-boosts options.
+     */
+    async updateFollowOptions(accountId: string, opts: { notify?: boolean; reblogs?: boolean }) {
+      const client = this.getClient()
+      return await client.v1.accounts.$select(accountId).follow(opts)
+    },
+
+    /**
+     * Fetch familiar followers ("Followed by people you follow").
+     */
+    async fetchFamiliarFollowers(accountId: string): Promise<mastodon.v1.Account[]> {
+      const client = this.getClient()
+      const groups = await client.v1.accounts.familiarFollowers.fetch([accountId])
+      return groups[0]?.accounts || []
+    },
+
+    /**
      * Cancel editing
      */
     cancelEdit() {

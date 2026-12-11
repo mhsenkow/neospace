@@ -9,6 +9,10 @@ import { friendlyServerError } from '~/utils/instances'
 import { openOAuthAuthorize } from '~/utils/nativeAuth'
 import { sanitizeReturnTo } from '~/utils/oauthPkce'
 import type { SettingsTopic } from '~/utils/serverCapabilities'
+import { useColumnsStore } from '~/stores/columns'
+import { useAlgorithmsStore } from '~/stores/algorithms'
+import { buildWorkspaceBackup, parseWorkspaceBackup } from '~/utils/workspaceBackup'
+import { buildOpml } from '~/utils/opml'
 
 const settingsStore = useSettingsStore()
 const instancesStore = useInstancesStore()
@@ -110,6 +114,65 @@ const clearDeviceData = async () => {
   settingsStore.close()
   toastStore.show({ message: 'Local data cleared', duration: 2500 })
   router.push('/login')
+}
+
+const columnsStore = useColumnsStore()
+const algorithmsStore = useAlgorithmsStore()
+const workspaceImportInput = ref<HTMLInputElement | null>(null)
+
+function triggerDownload(filename: string, contents: string, mime: string) {
+  const blob = new Blob([contents], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function exportWorkspaceBackup() {
+  const backup = buildWorkspaceBackup({
+    appearance: settingsStore.localPreferences,
+    columns: columnsStore.columns,
+    algorithms: algorithmsStore.recipes,
+  })
+  triggerDownload(
+    `loomspace-workspace-${new Date().toISOString().slice(0, 10)}.json`,
+    JSON.stringify(backup, null, 2),
+    'application/json',
+  )
+  toastStore.show({ message: 'Workspace backup exported', duration: 2500 })
+}
+
+async function importWorkspaceBackup(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Backup file exceeds 2 MB limit')
+    const parsed = parseWorkspaceBackup(await file.text())
+    if (!parsed) throw new Error('Invalid LoomSpace workspace backup')
+    if (parsed.appearance) {
+      settingsStore.importAppearanceJson(JSON.stringify(parsed.appearance))
+    }
+    toastStore.show({ message: 'Workspace backup restored', duration: 2800 })
+  } catch (e) {
+    toastStore.show({
+      message: e instanceof Error ? e.message : 'Could not import workspace backup',
+      kind: 'error',
+    })
+  } finally {
+    input.value = ''
+  }
+}
+
+function exportRssOpml() {
+  const rssCols = columnsStore.columns
+    .filter((c) => c.feedType === 'rss' && c.rssUrl)
+    .map((c) => ({ title: c.rssTitle || c.rssUrl!, xmlUrl: c.rssUrl! }))
+  const xml = buildOpml(rssCols, 'LoomSpace RSS Feeds')
+  triggerDownload('loomspace-feeds.opml', xml, 'text/x-opml+xml')
+  toastStore.show({ message: `Exported ${rssCols.length} RSS feed${rssCols.length === 1 ? '' : 's'} to OPML`, duration: 2500 })
 }
 </script>
 
@@ -249,7 +312,7 @@ const clearDeviceData = async () => {
           Install LoomSpace
         </button>
         <ol v-if="isAndroid && !canNativeInstall" class="settings-install-steps">
-          <li>Open neospace.ibm.io in the <strong>Chrome</strong> app.</li>
+          <li>Open LoomSpace in the <strong>Chrome</strong> app.</li>
           <li>Tap <strong>⋮</strong> → <strong>Add to Home screen</strong> (or Install app / Add to…).</li>
           <li>Confirm to pin the icon.</li>
         </ol>
@@ -258,6 +321,44 @@ const clearDeviceData = async () => {
           <li><strong>Share</strong> → <strong>Add to Home Screen</strong>.</li>
         </ol>
       </template>
+
+      <div class="settings-divider" />
+
+      <h3 class="settings-subheading">Workspace Backup &amp; OPML</h3>
+      <p class="settings-hint">
+        Export or restore your LoomSpace columns, appearance, packs, algorithms, and RSS feeds as portable JSON or OPML.
+      </p>
+      <div class="settings-actions settings-actions--inline">
+        <button
+          type="button"
+          class="settings-btn settings-btn--ghost"
+          @click="exportWorkspaceBackup"
+        >
+          Export Workspace JSON
+        </button>
+        <button
+          type="button"
+          class="settings-btn settings-btn--ghost"
+          @click="workspaceImportInput?.click()"
+        >
+          Restore Workspace JSON
+        </button>
+        <button
+          type="button"
+          class="settings-btn settings-btn--ghost"
+          @click="exportRssOpml"
+        >
+          Export RSS OPML
+        </button>
+        <input
+          ref="workspaceImportInput"
+          type="file"
+          accept="application/json,.json"
+          class="settings-file-input"
+          aria-label="Restore Workspace JSON"
+          @change="importWorkspaceBackup"
+        />
+      </div>
 
       <div class="settings-divider" />
 
@@ -324,8 +425,3 @@ const clearDeviceData = async () => {
   </section>
 </template>
 
-<style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-</style>

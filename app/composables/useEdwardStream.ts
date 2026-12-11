@@ -12,6 +12,7 @@ import { matchesDeletedStatus, type DeletedStatusEvent } from '~/utils/deletedSt
 import { statusIdentity, dedupeStatusesByIdentity } from '~/utils/statusIdentity'
 import { hostnameOf, isAuthGatedPublicHost, notePublicTimelineAuthFailure, resolvePublicInstanceUrl } from '~/utils/instances'
 import { publicClient } from '~/composables/useMasto'
+import { shouldPollNow, pollingMultiplier } from '~/utils/networkAware'
 import {
   emptyAffinityContext,
   type EdwardAffinityContext,
@@ -516,7 +517,7 @@ export function useEdwardStream() {
 
   const poll = async () => {
     if (!edward.active || !running || inFlight) return
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (!shouldPollNow()) return
     inFlight = true
     lastPollAt = Date.now()
     rateLimited = false
@@ -563,7 +564,9 @@ export function useEdwardStream() {
 
   /** Next poll delay: calm by default, doubling per consecutive rate-limit */
   const nextDelay = () =>
-    failStreak ? Math.min(POLL_MAX_MS, POLL_MS * 2 ** failStreak) : POLL_MS
+    Math.round(
+      (failStreak ? Math.min(POLL_MAX_MS, POLL_MS * 2 ** failStreak) : POLL_MS) * pollingMultiplier(),
+    )
 
   const schedule = () => {
     if (!running) return

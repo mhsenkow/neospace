@@ -133,9 +133,9 @@ export function useEdwardCanvasInput(opts: {
   // The element mounts a tick after the card first appears — position it as soon as it exists
   watch(hoverEl, placeHoverCard, { flush: 'post' })
 
-  let pointerNdc = { x: 0, y: 0 }
+  const pointerNdc = { x: 0, y: 0 }
   /** Normalized pointer 0–1 in host (for edge zones) */
-  let pointerUv = { x: 0.5, y: 0.5 }
+  const pointerUv = { x: 0.5, y: 0.5 }
   let dragMoved = false
   /** Edge rails scrub the stream; middle orbits the camera */
   let dragMode: 'orbit' | 'scroll' = 'orbit'

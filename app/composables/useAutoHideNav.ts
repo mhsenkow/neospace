@@ -35,10 +35,8 @@ const IGNORE =
 
 type Phase = 'shown' | 'hiding' | 'hidden' | 'showing'
 
-const reducedMotion = () =>
-  typeof window !== 'undefined' &&
-  (matchesMedia('(prefers-reduced-motion: reduce)') ||
-    document.documentElement.classList.contains('reduce-motion'))
+const reducedMotionRef = usePrefersReducedMotion()
+const reducedMotion = () => reducedMotionRef.value
 
 /** Only bottom-docked phone tabs — never the landscape left rail or tablet sidebar */
 const isMobileShell = () =>

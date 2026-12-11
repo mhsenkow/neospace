@@ -17,7 +17,7 @@ const markSensitive = defineModel<boolean>('markSensitive', { required: true })
 const scheduledLocal = defineModel<string>('scheduledLocal', { required: true })
 const postLanguage = defineModel<string>('postLanguage', { required: true })
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   isPosting: boolean
   isLockedDirect: boolean
@@ -40,6 +40,8 @@ const emit = defineEmits<{
 }>()
 
 const instancesStore = useInstancesStore()
+const panelEl = ref<HTMLElement | null>(null)
+useFocusTrap(panelEl, toRef(props, 'open'), { onEscape: () => emit('close') })
 </script>
 
 <template>
@@ -61,7 +63,7 @@ const instancesStore = useInstancesStore()
           aria-hidden="true"
           @click="emit('close')"
         />
-        <div class="compose-options__panel" @click.stop>
+        <div ref="panelEl" class="compose-options__panel" tabindex="-1" @click.stop>
           <p id="compose-options-title" class="compose-options__title">Post Options</p>
 
           <div v-if="!isLockedDirect" class="compose-options__field">

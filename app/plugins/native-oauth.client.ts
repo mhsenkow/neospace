@@ -1,6 +1,7 @@
 /**
- * Capacitor deep-link handler: Mastodon redirects to loomspace://auth/callback
- * (or legacy https / neospace://) — route into the existing callback page.
+ * Capacitor deep-link & Universal Link handler:
+ * - OAuth callbacks (`loomspace://auth/callback`, legacy `neospace://`, HTTPS)
+ * - In-app Universal Links (`/status/:id`, `/groups/:tag`, `/packs/import`, etc.)
  */
 import { App } from '@capacitor/app'
 import { closeOAuthBrowser } from '~/utils/nativeAuth'
@@ -9,6 +10,7 @@ import {
   isOAuthCallbackUrl,
   oauthCallbackRouteFromUrl,
 } from '~/utils/nativeShell'
+import { resolveUniversalLinkPath } from '~/utils/nativeCapabilities'
 
 export default defineNuxtPlugin(() => {
   if (!isNativeShell()) return
@@ -16,9 +18,15 @@ export default defineNuxtPlugin(() => {
   const router = useRouter()
 
   void App.addListener('appUrlOpen', async ({ url }) => {
-    if (!isOAuthCallbackUrl(url)) return
-    await closeOAuthBrowser()
-    const path = oauthCallbackRouteFromUrl(url)
-    await router.replace(path)
+    if (isOAuthCallbackUrl(url)) {
+      await closeOAuthBrowser()
+      const path = oauthCallbackRouteFromUrl(url)
+      await router.replace(path)
+      return
+    }
+    const deepPath = resolveUniversalLinkPath(url)
+    if (deepPath) {
+      await router.push(deepPath)
+    }
   })
 })

@@ -29,6 +29,10 @@ export interface ServerCapabilities {
   /** v2 search `type=hashtags` */
   hashtagSearch: FeatureSupport
   translation: FeatureSupport
+  /** Fork rich-text formatting (`content_type: text/markdown` on GoToSocial/Akkoma/Pleroma) */
+  markdownFormatting: FeatureSupport
+  /** Mastodon 4.5+ FEP-044f quote approval policy */
+  quotePolicy: FeatureSupport
   /** Web settings pages (path on the server) — absent topics have no known destination */
   settingsPaths: Partial<Record<SettingsTopic, string>>
 }
@@ -62,6 +66,8 @@ export const UNKNOWN_CAPABILITIES: ServerCapabilities = freezeCapabilities({
   customEmojis: 'unknown',
   hashtagSearch: 'unknown',
   translation: 'unknown',
+  markdownFormatting: 'unknown',
+  quotePolicy: 'unknown',
   settingsPaths: {},
 })
 
@@ -85,6 +91,8 @@ const MATRIX: Record<ServerSoftware, Matrix> = {
     customEmojis: 'yes',
     hashtagSearch: 'yes',
     translation: 'unknown',
+    markdownFormatting: 'no',
+    quotePolicy: 'unknown',
     settingsPaths: {
       notifications: '/settings/notifications',
       filters: '/settings/filters',
@@ -98,6 +106,8 @@ const MATRIX: Record<ServerSoftware, Matrix> = {
     customEmojis: 'yes',
     hashtagSearch: 'yes',
     translation: 'no',
+    markdownFormatting: 'yes',
+    quotePolicy: 'no',
     // Only the settings root is stable across GoToSocial releases
     settingsPaths: { account: '/settings', export: '/settings' },
   },
@@ -107,6 +117,8 @@ const MATRIX: Record<ServerSoftware, Matrix> = {
     customEmojis: 'yes',
     hashtagSearch: 'yes',
     translation: 'unknown',
+    markdownFormatting: 'yes',
+    quotePolicy: 'unknown',
     // Frontend-owned routes (Pleroma-FE / Akkoma-FE)
     settingsPaths: { account: '/settings' },
   },
@@ -116,6 +128,8 @@ const MATRIX: Record<ServerSoftware, Matrix> = {
     customEmojis: 'yes',
     hashtagSearch: 'yes',
     translation: 'no',
+    markdownFormatting: 'yes',
+    quotePolicy: 'no',
     settingsPaths: { account: '/settings' },
   },
   pixelfed: {
@@ -124,6 +138,8 @@ const MATRIX: Record<ServerSoftware, Matrix> = {
     customEmojis: 'unknown',
     hashtagSearch: 'unknown',
     translation: 'no',
+    markdownFormatting: 'no',
+    quotePolicy: 'no',
     settingsPaths: { account: '/settings/home' },
   },
   unknown: {
@@ -132,6 +148,8 @@ const MATRIX: Record<ServerSoftware, Matrix> = {
     customEmojis: 'unknown',
     hashtagSearch: 'unknown',
     translation: 'unknown',
+    markdownFormatting: 'unknown',
+    quotePolicy: 'unknown',
     settingsPaths: {},
   },
 }

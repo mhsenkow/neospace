@@ -1,11 +1,59 @@
 /**
- * Subscribe the active account to Mastodon web push (Activity alerts).
- * Requires OAuth `push` scope (already in SCOPES) and a registered service worker.
+ * Subscribe each Mastodon account independently to Web Push (Activity alerts).
+ * Verifies real browser `Notification.permission` + `PushManager.getSubscription()`
+ * instead of trusting a stale global localStorage boolean.
  */
 import { useInstancesStore } from '~/stores/instances'
 import { isNativeShell } from '~/utils/nativeShell'
 
-const STORAGE_KEY = 'neo-web-push-enabled'
+const STORAGE_KEY_LEGACY = 'neo-web-push-enabled'
+const STORAGE_KEY_V2 = 'neo-web-push-accounts-v2'
+
+export interface PushAlertPrefs {
+  mention: boolean
+  follow: boolean
+  favourite: boolean
+  reblog: boolean
+  poll: boolean
+  status: boolean
+  update: boolean
+}
+
+export const DEFAULT_PUSH_ALERTS: PushAlertPrefs = {
+  mention: true,
+  follow: true,
+  favourite: true,
+  reblog: true,
+  poll: true,
+  status: true,
+  update: true,
+}
+
+function readAccountMap(): Record<string, boolean> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_V2)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') return parsed as Record<string, boolean>
+    }
+  } catch {
+    /* ignore */
+  }
+  return {}
+}
+
+function writeAccountMap(map: Record<string, boolean>) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(map))
+    const anyOn = Object.values(map).some(Boolean)
+    if (anyOn) localStorage.setItem(STORAGE_KEY_LEGACY, '1')
+    else localStorage.removeItem(STORAGE_KEY_LEGACY)
+  } catch {
+    /* ignore */
+  }
+}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
@@ -33,7 +81,6 @@ export function useWebPush() {
 
   const refreshSupport = () => {
     if (!import.meta.client) return
-    // Capacitor WKWebView has no usable web-push path (needs APNs separately)
     if (isNativeShell()) {
       supported.value = false
       enabled.value = false
@@ -43,11 +90,25 @@ export function useWebPush() {
       'serviceWorker' in navigator &&
       'PushManager' in window &&
       'Notification' in window
-    try {
-      enabled.value = localStorage.getItem(STORAGE_KEY) === '1'
-    } catch {
+
+    const accountId = instances.activeAccountId
+    const map = readAccountMap()
+    const storedEnabled = accountId
+      ? Boolean(map[accountId])
+      : localStorage.getItem(STORAGE_KEY_LEGACY) === '1'
+
+    if (!supported.value || Notification.permission !== 'granted') {
       enabled.value = false
+      return
     }
+    enabled.value = storedEnabled
+    // Reconcile against the actual PushManager subscription asynchronously
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (!sub) enabled.value = false
+      })
+      .catch(() => {})
   }
 
   const fetchVapidKey = async (accountId: string): Promise<string | null> => {
@@ -68,7 +129,7 @@ export function useWebPush() {
     return null
   }
 
-  const enable = async (): Promise<boolean> => {
+  const enable = async (alerts: Partial<PushAlertPrefs> = {}): Promise<boolean> => {
     error.value = null
     if (!supported.value) {
       error.value = 'This browser doesn’t support push notifications'
@@ -114,24 +175,14 @@ export function useWebPush() {
           keys: { p256dh, auth },
         },
         data: {
-          alerts: {
-            mention: true,
-            follow: true,
-            favourite: true,
-            reblog: true,
-            poll: true,
-            status: true,
-            update: true,
-          },
+          alerts: { ...DEFAULT_PUSH_ALERTS, ...alerts },
         },
         policy: 'all',
       })
       enabled.value = true
-      try {
-        localStorage.setItem(STORAGE_KEY, '1')
-      } catch {
-        /* ignore */
-      }
+      const map = readAccountMap()
+      map[accountId] = true
+      writeAccountMap(map)
       return true
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Couldn’t enable push'
@@ -141,11 +192,11 @@ export function useWebPush() {
     }
   }
 
-  const disable = async (): Promise<boolean> => {
+  const disable = async (targetAccountId?: string): Promise<boolean> => {
     error.value = null
     busy.value = true
     try {
-      const accountId = instances.activeAccountId
+      const accountId = targetAccountId || instances.activeAccountId
       if (accountId && instances.isAuthenticated) {
         try {
           await instances.getClient(accountId).v1.push.subscription.remove()
@@ -153,16 +204,17 @@ export function useWebPush() {
           /* already gone */
         }
       }
-      if (supported.value) {
+      const map = readAccountMap()
+      if (accountId) delete map[accountId]
+      writeAccountMap(map)
+      const stillAny = Object.values(map).some(Boolean)
+      if (!stillAny && supported.value) {
         const reg = await navigator.serviceWorker.ready
         const sub = await reg.pushManager.getSubscription()
         if (sub) await sub.unsubscribe()
       }
-      enabled.value = false
-      try {
-        localStorage.removeItem(STORAGE_KEY)
-      } catch {
-        /* ignore */
+      if (!targetAccountId || targetAccountId === instances.activeAccountId) {
+        enabled.value = false
       }
       return true
     } catch (e) {
@@ -175,6 +227,7 @@ export function useWebPush() {
 
   if (import.meta.client) {
     refreshSupport()
+    watch(() => instances.activeAccountId, () => refreshSupport())
   }
 
   return { supported, enabled, busy, error, enable, disable, refreshSupport }

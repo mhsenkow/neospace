@@ -15,6 +15,10 @@ import {
   type ColumnFeedType,
 } from '~/stores/columns'
 import { publicClient } from '~/composables/useMasto'
+import { shouldPollNow, pollingMultiplier, isOnline } from '~/utils/networkAware'
+import { subscribeMastodonStream, isStreamConnected, type StreamChannel } from '~/composables/useMastodonStream'
+import { readTimelineSnapshot, saveTimelineSnapshot } from '~/utils/loomDb'
+import { useEntitiesStore } from '~/stores/entities'
 import { hostnameOf, isAuthGatedPublicHost, resolvePublicInstanceUrl } from '~/utils/instances'
 import {
   collapseDuplicateReblogs,
@@ -101,7 +105,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
 
   const fetchGroupPage = async (tag: string, maxId?: string) => {
     const client = publicClient()
-    const list = await client.v1.timelines.tag.$select(tag).list({
+    const list = await client.v1.timelines.tag.$select(encodeURIComponent(tag)).list({
       limit: 20,
       ...(maxId ? { maxId } : {}),
     })
@@ -585,13 +589,18 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     )
   }
 
+  const rankClockMs = ref(Date.now())
+  watch(statuses, () => {
+    rankClockMs.value = Date.now()
+  })
+
   const displayStatuses = computed(() => {
     let list = statuses.value
     if (column.value.feedType === 'home' && settingsStore.localPreferences.collapseReblogs) {
       list = collapseDuplicateReblogs(list)
     }
     if (column.value.feedType === 'home' && homeFeedMode.value === 'forYou' && list.length > 1) {
-      const now = Date.now()
+      const now = rankClockMs.value
       return [...list]
         .map((s) => {
           const { score, breakdown } = homeEngagementBreakdown(s, now)
@@ -790,7 +799,77 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     isActive &&
     !paused.value &&
     !pauseForRecess() &&
-    !(typeof document !== 'undefined' && document.hidden)
+    shouldPollNow()
+
+  let stopStream: (() => void) | null = null
+  let activeStreamKey: string | null = null
+
+  const resolveStreamConfig = (): { key: string; streamingBase: string; accessToken?: string; channel: StreamChannel; instanceId: string; instanceUrl: string } | null => {
+    const col = column.value
+    let channel: StreamChannel | null = null
+    if (col.feedType === 'home') channel = { stream: 'user' }
+    else if (col.feedType === 'local') channel = { stream: 'public:local' }
+    else if (col.feedType === 'federated') channel = { stream: 'public' }
+    else if (col.feedType === 'group' && col.groupTag) channel = { stream: 'hashtag', tag: col.groupTag }
+    else if (col.feedType === 'list' && col.listId) channel = { stream: 'list', list: col.listId }
+    if (!channel) return null
+
+    const targetId = col.instanceId && col.instanceId !== ALL_ACCOUNTS_INSTANCE
+      ? col.instanceId
+      : instancesStore.activeAccountId
+    const inst = targetId ? instancesStore.instances.find((i) => i.id === targetId) : null
+    if (!inst) return null
+    if ((col.feedType === 'home' || col.feedType === 'list') && !inst.accessToken) return null
+    const streamingBase = inst.instanceInfo?.streamingUrl || inst.url
+    if (!streamingBase) return null
+    return {
+      key: inst.id,
+      streamingBase,
+      accessToken: inst.accessToken ?? undefined,
+      channel,
+      instanceId: inst.id,
+      instanceUrl: inst.url,
+    }
+  }
+
+  const teardownStream = () => {
+    stopStream?.()
+    stopStream = null
+    activeStreamKey = null
+  }
+
+  const setupStream = () => {
+    teardownStream()
+    if (!canPoll()) return
+    const cfg = resolveStreamConfig()
+    if (!cfg) return
+    activeStreamKey = cfg.key
+    stopStream = subscribeMastodonStream(
+      { key: cfg.key, streamingBase: cfg.streamingBase, accessToken: cfg.accessToken },
+      cfg.channel,
+      (msg) => {
+        if (msg.event === 'delete' && typeof msg.payload === 'string') {
+          onStatusDeleted({
+            accountId: cfg.instanceId,
+            instanceUrl: cfg.instanceUrl,
+            statusId: msg.payload,
+            identity: '',
+          })
+          return
+        }
+        if (msg.event === 'update' && msg.payload && typeof msg.payload === 'object') {
+          const raw = msg.payload as mastodon.v1.Status
+          if (!raw.id) return
+          const tagged: ExtendedStatus = {
+            ...raw,
+            _instanceId: cfg.instanceId,
+            _instanceUrl: cfg.instanceUrl,
+          }
+          mergeIncoming([tagged])
+        }
+      },
+    )
+  }
 
   const pollForNew = async () => {
     if (
@@ -798,11 +877,12 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
       isLoading.value ||
       isLoadingMore.value ||
       isPolling.value ||
-      document.hidden ||
       !statuses.value.length
     ) {
       return
     }
+    // Skip redundant REST polling while a live WebSocket stream is actively connected
+    if (activeStreamKey && isStreamConnected(activeStreamKey)) return
     isPolling.value = true
     const gen = fetchGen
     try {
@@ -825,6 +905,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
   const CATCH_UP_JITTER_MS = 3000
 
   const stopPolling = () => {
+    teardownStream()
     if (pollTimer) {
       clearInterval(pollTimer)
       pollTimer = null
@@ -842,9 +923,11 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
   const startPolling = () => {
     stopPolling()
     if (!canPoll()) return
+    setupStream()
+    const interval = Math.round(POLL_INTERVAL_MS * pollingMultiplier())
     pollStartTimer = setTimeout(() => {
       pollStartTimer = null
-      pollTimer = setInterval(pollForNew, POLL_INTERVAL_MS)
+      pollTimer = setInterval(pollForNew, interval)
     }, Math.round(Math.random() * POLL_START_JITTER_MS))
   }
 
@@ -859,7 +942,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
   }
 
   const onVisibilityChange = () => {
-    if (document.hidden) {
+    if (document.hidden || !isOnline()) {
       stopPolling()
       return
     }
@@ -937,7 +1020,14 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     }
 
     const showLoader = refresh ? statuses.value.length === 0 : true
-    if (showLoader) isLoading.value = true
+    const snapshotKey = `${instancesStore.activeAccountId || 'guest'}:${column.value.feedType}:${column.value.groupTag ?? ''}:${column.value.algorithmId ?? ''}:${column.value.instanceId ?? ''}:${column.value.serverHost ?? ''}:${column.value.listId ?? ''}:${column.value.rssUrl ?? ''}`
+    if (showLoader && !statuses.value.length) {
+      const cached = await readTimelineSnapshot<mastodon.v1.Status | ExtendedStatus>(snapshotKey)
+      if (cached?.length && gen === fetchGen && !statuses.value.length) {
+        statuses.value = cached
+      }
+    }
+    if (showLoader && !statuses.value.length) isLoading.value = true
     error.value = null
 
     try {
@@ -969,6 +1059,9 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
 
       if (gen !== fetchGen) return true
       statuses.value = dedupeStatusesByIdentity(result)
+      const ownerId = instancesStore.activeAccountId || 'guest'
+      useEntitiesStore().upsertStatuses(ownerId, statuses.value)
+      void saveTimelineSnapshot(snapshotKey, statuses.value)
       if (result.length > 0) {
         maxId.value = statuses.value.at(-1)!.id
       }
@@ -1199,7 +1292,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
 
   watch(
     () =>
-      `${column.value.feedType}:${column.value.groupTag ?? ''}:${column.value.algorithmId ?? ''}:${column.value.instanceId ?? ''}:${column.value.serverHost ?? ''}`,
+      `${column.value.feedType}:${column.value.groupTag ?? ''}:${column.value.algorithmId ?? ''}:${column.value.instanceId ?? ''}:${column.value.serverHost ?? ''}:${column.value.listId ?? ''}:${column.value.rssUrl ?? ''}`,
     () => {
       if (!instancesStore.isInitialized) return
       // Hard clear on feed identity change — soft refresh would leave the old

@@ -7,6 +7,7 @@ import { defineStore } from 'pinia'
 import type { mastodon } from 'masto'
 import { activeClient, clientFor } from '~/composables/useMasto'
 import { useInstancesStore } from './instances'
+import { shouldPollNow, pollingMultiplier } from '~/utils/networkAware'
 import { logWarn } from '~/utils/log'
 import { dmPreviewText, findExactOneToOne } from '~/utils/dmHelpers'
 import { findThreadConversation } from '~/utils/dmThread'
@@ -250,7 +251,7 @@ export const useConversationsStore = defineStore('conversations', {
       const tick = () => {
         const instancesStore = useInstancesStore()
         if (!instancesStore.hasAuthenticatedInstance) return
-        if (typeof document !== 'undefined' && document.hidden) return
+        if (!shouldPollNow()) return
         // Returning to the tab fires both visibilitychange and focus — one fetch is enough
         const now = Date.now()
         if (now - lastTickAt < 5000) return
@@ -263,7 +264,7 @@ export const useConversationsStore = defineStore('conversations', {
         pollTimer = setTimeout(() => {
           tick()
           if (pollTimer) schedule()
-        }, pollIntervalMs)
+        }, Math.round(pollIntervalMs * pollingMultiplier()))
       }
       schedule()
       focusHandler = () => {

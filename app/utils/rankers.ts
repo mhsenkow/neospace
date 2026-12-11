@@ -440,7 +440,7 @@ function rankX<S extends RankStatus>(statuses: S[], ctx: RankContext): RankedIte
     // Recency: Earlybird-style decay (half-life ~8h)
     const recencyMultiplier = Math.pow(0.5, f.ageH / 8)
     const networkMultiplier = inNetwork ? 1 : 0.75
-    let score = baseScore * recencyMultiplier * networkMultiplier
+    const score = baseScore * recencyMultiplier * networkMultiplier
     const heads = terms
       .filter((t) => t.contribution > 0.4 && t.label !== 'Negative feedback')
       .sort((a, b) => b.contribution - a.contribution)

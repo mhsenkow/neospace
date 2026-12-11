@@ -189,3 +189,46 @@ export function focusToCssPercent(focus: MediaFocus | null | undefined): { left:
   if (!Number.isFinite(left) || !Number.isFinite(top)) return null
   return { left: `${left.toFixed(2)}%`, top: `${top.toFixed(2)}%` }
 }
+
+/** Focal point (−1…1) → CSS `object-position` (`X% Y%`) for feed image crops. */
+export function focusToObjectPosition(focus: MediaFocus | null | undefined): string | undefined {
+  const pct = focusToCssPercent(focus)
+  if (!pct) return undefined
+  return `${pct.left} ${pct.top}`
+}
+
+/** Convert click/tap percentage (0..100) into Mastodon focal point (−1..1). */
+export function cssPercentToFocus(leftPct: number, topPct: number): MediaFocus {
+  const clamp = (v: number) => Math.max(-1, Math.min(1, Number(v.toFixed(3))))
+  return {
+    x: clamp((leftPct / 100) * 2 - 1),
+    y: clamp(1 - (topPct / 100) * 2),
+  }
+}
+
+const gradientCache = new Map<string, string>()
+
+/**
+ * Decode a Mastodon blurhash into a fast CSS gradient placeholder (zero canvas cost).
+ * Cached by hash string so scrolling timelines don't re-decode.
+ */
+export function blurhashGradient(hash: string | null | undefined): string | undefined {
+  if (!hash) return undefined
+  const hit = gradientCache.get(hash)
+  if (hit !== undefined) return hit || undefined
+  const swatches = blurhashPalette(hash, 4)
+  if (!swatches.length) {
+    gradientCache.set(hash, '')
+    return undefined
+  }
+  const css =
+    swatches.length === 1
+      ? `linear-gradient(${swatches[0]}, ${swatches[0]})`
+      : `linear-gradient(135deg, ${swatches.join(', ')})`
+  if (gradientCache.size > 400) {
+    const oldest = gradientCache.keys().next().value
+    if (oldest) gradientCache.delete(oldest)
+  }
+  gradientCache.set(hash, css)
+  return css
+}

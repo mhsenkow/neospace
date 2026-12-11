@@ -41,4 +41,60 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         config.delegateClass = SceneDelegate.self
         return config
     }
+
+    // Native macOS (Mac Catalyst) & iPadOS hardware keyboard menu bar commands
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+
+        let newPost = UIKeyCommand(
+            title: "New Post",
+            action: #selector(handleMenuCompose),
+            input: "n",
+            modifierFlags: .command
+        )
+        let cmdPalette = UIKeyCommand(
+            title: "Command Palette…",
+            action: #selector(handleMenuCommandPalette),
+            input: "k",
+            modifierFlags: .command
+        )
+        let openSettings = UIKeyCommand(
+            title: "Settings…",
+            action: #selector(handleMenuSettings),
+            input: ",",
+            modifierFlags: .command
+        )
+
+        let loomMenu = UIMenu(
+            title: "LoomSpace",
+            identifier: UIMenu.Identifier("io.ibm.neospace.menu.actions"),
+            options: .displayInline,
+            children: [newPost, cmdPalette, openSettings]
+        )
+        builder.insertChild(loomMenu, atStartOfMenu: .file)
+    }
+
+    private func dispatchWebMenuAction(_ action: String) {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene,
+                  windowScene.activationState == .foregroundActive,
+                  let bridgeVC = windowScene.windows.first(where: { $0.isKeyWindow })?.rootViewController as? CAPBridgeViewController,
+                  let webView = bridgeVC.webView else { continue }
+            webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('loomspace:menu-action', { detail: '\(action)' }))", completionHandler: nil)
+            return
+        }
+    }
+
+    @objc private func handleMenuCompose() {
+        dispatchWebMenuAction("compose")
+    }
+
+    @objc private func handleMenuCommandPalette() {
+        dispatchWebMenuAction("cmdk")
+    }
+
+    @objc private func handleMenuSettings() {
+        dispatchWebMenuAction("settings")
+    }
 }

@@ -75,10 +75,6 @@ const settingsStore = useSettingsStore()
 </template>
 
 <style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-
 .settings-humans {
   max-width: 54ch;
 }

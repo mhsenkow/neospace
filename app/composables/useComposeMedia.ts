@@ -40,6 +40,8 @@ export interface ComposeAttachment {
   error: string | null
   /** Accessibility description sent to Mastodon as media description */
   description: string
+  /** Optional focal point (−1..1) sent to Mastodon as `focus=x,y` */
+  focus?: { x: number; y: number } | null
   source: ComposeAttachmentSource
   /** Client-side shrink before upload (null for video / skipped) */
   optimizeHint: string | null

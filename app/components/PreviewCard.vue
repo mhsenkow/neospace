@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { mastodon } from 'masto'
 import { resolvePeerTubeEmbed } from '~/utils/peertube'
+import { blurhashGradient } from '~/utils/mediaLoupe'
 
 const props = defineProps<{
   card: mastodon.v1.PreviewCard
@@ -24,6 +25,25 @@ watch(
 )
 
 const hasImage = computed(() => !!props.card.image && !imageFailed.value)
+
+const cardPlaceholderStyle = computed(() => {
+  const grad = blurhashGradient(props.card.blurhash)
+  return grad ? { backgroundImage: grad } : undefined
+})
+
+const cardAuthorNames = computed(() => {
+  const raw = props.card as mastodon.v1.PreviewCard & {
+    authors?: Array<{ name?: string | null; account?: { displayName?: string; acct?: string } | null }>
+  }
+  if (Array.isArray(raw.authors) && raw.authors.length) {
+    return raw.authors
+      .map((a) => a.account?.displayName || a.name || a.account?.acct || '')
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(', ')
+  }
+  return props.card.authorName?.trim() || ''
+})
 
 const cardImageAlt = computed(() => {
   const card = props.card as mastodon.v1.PreviewCard & { imageDescription?: string | null }
@@ -119,7 +139,7 @@ const startPlayback = () => {
     :aria-label="card.title ? `${card.title} — ${hostname}` : hostname || card.url"
   >
     <div class="preview-card__inner">
-      <div v-if="hasImage" class="preview-card__media">
+      <div v-if="hasImage" class="preview-card__media" :style="cardPlaceholderStyle">
         <img
           :src="card.image!"
           :alt="cardImageAlt"
@@ -128,9 +148,12 @@ const startPlayback = () => {
           decoding="async"
           @error="imageFailed = true"
         />
+        <span v-if="hostname" class="preview-card__domain-pill" aria-hidden="true">{{ hostname }}</span>
       </div>
       <div class="preview-card__body">
-        <p v-if="hostname" class="preview-card__host">{{ hostname }}</p>
+        <p v-if="hostname || cardAuthorNames" class="preview-card__host">
+          {{ hostname }}<template v-if="hostname && cardAuthorNames"> · </template>{{ cardAuthorNames }}
+        </p>
         <p v-if="card.title" class="preview-card__title">{{ card.title }}</p>
         <p v-if="card.description" class="preview-card__desc">{{ card.description }}</p>
       </div>
@@ -147,11 +170,34 @@ const startPlayback = () => {
   max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--neo-border-color);
-  border-radius: var(--neo-radius-md);
+  border-radius: 12px;
   background: var(--neo-bg-secondary);
   color: inherit;
   text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
+
+  :deep(.preview-card__media) {
+    position: relative;
+  }
+
+  .preview-card__domain-pill {
+    position: absolute;
+    left: 0.6rem;
+    bottom: 0.6rem;
+    max-width: calc(100% - 1.2rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0.18rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #fff;
+    background: color-mix(in srgb, #000 62%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    pointer-events: none;
+  }
 
   @media (hover: hover) {
     &:hover {

@@ -93,10 +93,8 @@ const originalUrl = computed(
 const isDirectThread = computed(() => focusStatus.value?.visibility === 'direct')
 
 /** Honor OS + in-app reduced motion for JS-driven scrolling / pane flips */
-const preferReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-    document.documentElement.classList.contains('reduce-motion'))
+const reducedMotionRef = usePrefersReducedMotion()
+const preferReducedMotion = () => reducedMotionRef.value
 
 /** Chronological chat messages */
 const chatMessages = computed(() => {
@@ -2307,11 +2305,17 @@ useHead({
 }
 
 .thread-focus {
-  margin: 0.15rem 0;
-  padding: 0.25rem;
-  border-radius: 4px;
+  margin: 0.2rem 0 0.5rem;
+  padding: 0.35rem;
+  border-radius: 10px;
   background: var(--neo-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--neo-accent) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neo-accent) 32%, transparent);
+
+  // X-style Hero focal typography: focal post breathes larger than surrounding replies
+  :deep(.status-content) {
+    font-size: 1.09375rem;
+    line-height: 1.5;
+  }
 }
 
 .thread-meta-links {

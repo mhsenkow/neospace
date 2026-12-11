@@ -3,6 +3,7 @@ import type { Ref, ComputedRef } from 'vue'
 import { useStatusStore } from '~/stores/status'
 import { useInstancesStore, type ExtendedStatus } from '~/stores/instances'
 import { useToastStore } from '~/stores/toast'
+import { useEntitiesStore } from '~/stores/entities'
 import { activeClient, activeCredentials, clientFor } from '~/composables/useMasto'
 import { hostnameOf } from '~/utils/instances'
 import {
@@ -36,6 +37,11 @@ export function usePostActions(options: {
   const statusStore = useStatusStore()
   const instancesStore = useInstancesStore()
   const toastStore = useToastStore()
+  const entitiesStore = useEntitiesStore()
+  const syncEntity = (s: ActionStatus, patch: Parameters<typeof entitiesStore.patchStatus>[2]) => {
+    const ownerId = instancesStore.activeAccountId
+    if (ownerId && s.id) entitiesStore.patchStatus(ownerId, s.id, patch)
+  }
 
   const isFavouriting = ref(false)
   const isBoosting = ref(false)
@@ -238,16 +244,17 @@ export function usePostActions(options: {
       flash('like', likePop, 420)
     }
 
+    let resolvedCtx: Awaited<ReturnType<typeof getActionContext>> = null
     try {
-      const ctx = await getActionContext()
-      if (!ctx) throw new Error('Not resolvable')
+      resolvedCtx = await getActionContext()
+      if (!resolvedCtx) throw new Error('Not resolvable')
 
-      if (import.meta.client && !navigator.onLine && ctx.instanceId) {
+      if (import.meta.client && !navigator.onLine && resolvedCtx.instanceId) {
         const { enqueue } = useOfflineQueue()
         enqueue({
           kind: want ? 'favourite' : 'unfavourite',
-          statusId: ctx.id,
-          instanceId: ctx.instanceId,
+          statusId: resolvedCtx.id,
+          instanceId: resolvedCtx.instanceId,
         })
         toastStore.show({
           message: want ? 'Liked — will sync when you’re back online' : 'Unlike queued offline',
@@ -257,37 +264,34 @@ export function usePostActions(options: {
       }
 
       if (want) {
-        await ctx.client.v1.statuses.$select(ctx.id).favourite()
+        await resolvedCtx.client.v1.statuses.$select(resolvedCtx.id).favourite()
       } else {
-        await ctx.client.v1.statuses.$select(ctx.id).unfavourite()
+        await resolvedCtx.client.v1.statuses.$select(resolvedCtx.id).unfavourite()
       }
+      syncEntity(s, { favourited: want, favouritesCount: s.favouritesCount })
     } catch (e) {
-      clearActionCache()
-      // Network drop mid-flight — keep the optimistic state and queue it
+      // Network drop mid-flight — enqueue using already-resolved context BEFORE clearing cache
       const offlineish =
         import.meta.client &&
         (!navigator.onLine ||
           (e instanceof TypeError && /fetch|network/i.test(e.message || '')))
       if (offlineish) {
-        try {
-          const ctx = await getActionContext().catch(() => null)
-          if (ctx) {
-            const { enqueue } = useOfflineQueue()
-            enqueue({
-              kind: want ? 'favourite' : 'unfavourite',
-              statusId: ctx.id,
-              instanceId: ctx.instanceId,
-            })
-            toastStore.show({
-              message: want ? 'Liked — will sync when you’re back online' : 'Unlike queued offline',
-              duration: 3200,
-            })
-            return
-          }
-        } catch {
-          /* fall through to revert */
+        const ctx = resolvedCtx ?? (await getActionContext().catch(() => null))
+        if (ctx?.instanceId) {
+          const { enqueue } = useOfflineQueue()
+          enqueue({
+            kind: want ? 'favourite' : 'unfavourite',
+            statusId: ctx.id,
+            instanceId: ctx.instanceId,
+          })
+          toastStore.show({
+            message: want ? 'Liked — will sync when you’re back online' : 'Unlike queued offline',
+            duration: 3200,
+          })
+          return
         }
       }
+      clearActionCache()
       if (s.favourited === want) {
         s.favourited = !want
         s.favouritesCount = Math.max(0, (s.favouritesCount || 0) + (want ? -1 : 1))
@@ -319,16 +323,17 @@ export function usePostActions(options: {
     s.reblogsCount = Math.max(0, (s.reblogsCount || 0) + (wantBoost ? 1 : -1))
     if (wantBoost) flash('boost', boostPop, 320)
 
+    let resolvedCtx: Awaited<ReturnType<typeof getActionContext>> = null
     try {
-      const ctx = await getActionContext()
-      if (!ctx) throw new Error('Not resolvable')
+      resolvedCtx = await getActionContext()
+      if (!resolvedCtx) throw new Error('Not resolvable')
 
-      if (import.meta.client && !navigator.onLine && ctx.instanceId) {
+      if (import.meta.client && !navigator.onLine && resolvedCtx.instanceId) {
         const { enqueue } = useOfflineQueue()
         enqueue({
           kind: wantBoost ? 'reblog' : 'unreblog',
-          statusId: ctx.id,
-          instanceId: ctx.instanceId,
+          statusId: resolvedCtx.id,
+          instanceId: resolvedCtx.instanceId,
         })
         toastStore.show({
           message: wantBoost
@@ -340,12 +345,35 @@ export function usePostActions(options: {
       }
 
       if (wantBoost) {
-        await ctx.client.v1.statuses.$select(ctx.id).reblog()
+        await resolvedCtx.client.v1.statuses.$select(resolvedCtx.id).reblog()
         toastStore.show({ message: 'Reposted', duration: 2200 })
       } else {
-        await ctx.client.v1.statuses.$select(ctx.id).unreblog()
+        await resolvedCtx.client.v1.statuses.$select(resolvedCtx.id).unreblog()
       }
+      syncEntity(s, { reblogged: wantBoost, reblogsCount: s.reblogsCount })
     } catch (e) {
+      const offlineish =
+        import.meta.client &&
+        (!navigator.onLine ||
+          (e instanceof TypeError && /fetch|network/i.test(e.message || '')))
+      if (offlineish) {
+        const ctx = resolvedCtx ?? (await getActionContext().catch(() => null))
+        if (ctx?.instanceId) {
+          const { enqueue } = useOfflineQueue()
+          enqueue({
+            kind: wantBoost ? 'reblog' : 'unreblog',
+            statusId: ctx.id,
+            instanceId: ctx.instanceId,
+          })
+          toastStore.show({
+            message: wantBoost
+              ? 'Reposted — will sync when you’re back online'
+              : 'Undo repost queued offline',
+            duration: 3200,
+          })
+          return
+        }
+      }
       clearActionCache()
       if (s.reblogged === wantBoost) {
         s.reblogged = !wantBoost
@@ -366,16 +394,52 @@ export function usePostActions(options: {
     s.bookmarked = want
     if (want) flash('bookmark', bookmarkPop, 280)
 
+    let resolvedCtx: Awaited<ReturnType<typeof getActionContext>> = null
     try {
-      const ctx = await getActionContext()
-      if (!ctx) throw new Error('Not resolvable')
+      resolvedCtx = await getActionContext()
+      if (!resolvedCtx) throw new Error('Not resolvable')
+
+      if (import.meta.client && !navigator.onLine && resolvedCtx.instanceId) {
+        const { enqueue } = useOfflineQueue()
+        enqueue({
+          kind: want ? 'bookmark' : 'unbookmark',
+          statusId: resolvedCtx.id,
+          instanceId: resolvedCtx.instanceId,
+        })
+        toastStore.show({
+          message: want ? 'Saved — will sync when you’re back online' : 'Unsave queued offline',
+          duration: 3200,
+        })
+        return
+      }
 
       if (want) {
-        await ctx.client.v1.statuses.$select(ctx.id).bookmark()
+        await resolvedCtx.client.v1.statuses.$select(resolvedCtx.id).bookmark()
       } else {
-        await ctx.client.v1.statuses.$select(ctx.id).unbookmark()
+        await resolvedCtx.client.v1.statuses.$select(resolvedCtx.id).unbookmark()
       }
+      syncEntity(s, { bookmarked: want })
     } catch (e) {
+      const offlineish =
+        import.meta.client &&
+        (!navigator.onLine ||
+          (e instanceof TypeError && /fetch|network/i.test(e.message || '')))
+      if (offlineish) {
+        const ctx = resolvedCtx ?? (await getActionContext().catch(() => null))
+        if (ctx?.instanceId) {
+          const { enqueue } = useOfflineQueue()
+          enqueue({
+            kind: want ? 'bookmark' : 'unbookmark',
+            statusId: ctx.id,
+            instanceId: ctx.instanceId,
+          })
+          toastStore.show({
+            message: want ? 'Saved — will sync when you’re back online' : 'Unsave queued offline',
+            duration: 3200,
+          })
+          return
+        }
+      }
       clearActionCache()
       if (s.bookmarked === want) s.bookmarked = !want
       actionFailedToast('bookmark', () => void handleBookmark(closeMenu))

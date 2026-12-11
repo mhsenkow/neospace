@@ -108,32 +108,71 @@ export function integrateEdwardBubblePhysics(step: EdwardPhysicsStep): number {
     }
   }
 
-  if (physicsTick % 3 !== 0) return physicsTick
+  if (physicsTick % 3 !== 0 || n < 2) return physicsTick
+
+  // O(N) 3D spatial hash grid: cell size >= max possible collision diameter (2 * maxRadius)
+  let maxRadius = 0.5
+  for (let i = 0; i < n; i++) {
+    const r = balls[i]!.size * 0.95
+    if (r > maxRadius) maxRadius = r
+  }
+  const cellSize = Math.max(1, maxRadius * 2.05)
+  const invCell = 1 / cellSize
+  const grid = new Map<string, number[]>()
+
+  for (let i = 0; i < n; i++) {
+    const b = balls[i]!
+    const cx = Math.floor(b.x * invCell)
+    const cy = Math.floor(b.y * invCell)
+    const cz = Math.floor(b.z * invCell)
+    const key = `${cx},${cy},${cz}`
+    let bucket = grid.get(key)
+    if (!bucket) {
+      bucket = []
+      grid.set(key, bucket)
+    }
+    bucket.push(i)
+  }
+
   for (let i = 0; i < n; i++) {
     const A = balls[i]!
     const rA = A.size * 0.95
-    for (let j = i + 1; j < n; j++) {
-      const B = balls[j]!
-      const dx = B.x - A.x
-      const dy = B.y - A.y
-      const dz = B.z - A.z
-      const minDist = rA + B.size * 0.95
-      const distSq = dx * dx + dy * dy + dz * dz
-      if (distSq >= minDist * minDist || distSq < 1e-6) continue
-      const dist = Math.sqrt(distSq)
-      const push = ((minDist - dist) / dist) * 0.32
-      A.x -= dx * push
-      A.y -= dy * push
-      A.z -= dz * push
-      B.x += dx * push
-      B.y += dy * push
-      B.z += dz * push
-      A.vx *= 0.9
-      A.vy *= 0.9
-      A.vz *= 0.9
-      B.vx *= 0.9
-      B.vy *= 0.9
-      B.vz *= 0.9
+    const cx = Math.floor(A.x * invCell)
+    const cy = Math.floor(A.y * invCell)
+    const cz = Math.floor(A.z * invCell)
+
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const bucket = grid.get(`${cx + ox},${cy + oy},${cz + oz}`)
+          if (!bucket) continue
+          for (let k = 0; k < bucket.length; k++) {
+            const j = bucket[k]!
+            if (j <= i) continue
+            const B = balls[j]!
+            const dx = B.x - A.x
+            const dy = B.y - A.y
+            const dz = B.z - A.z
+            const minDist = rA + B.size * 0.95
+            const distSq = dx * dx + dy * dy + dz * dz
+            if (distSq >= minDist * minDist || distSq < 1e-6) continue
+            const dist = Math.sqrt(distSq)
+            const push = ((minDist - dist) / dist) * 0.32
+            A.x -= dx * push
+            A.y -= dy * push
+            A.z -= dz * push
+            B.x += dx * push
+            B.y += dy * push
+            B.z += dz * push
+            A.vx *= 0.9
+            A.vy *= 0.9
+            A.vz *= 0.9
+            B.vx *= 0.9
+            B.vy *= 0.9
+            B.vz *= 0.9
+          }
+        }
+      }
     }
   }
   return physicsTick

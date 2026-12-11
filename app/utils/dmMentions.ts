@@ -34,3 +34,40 @@ export function stripParticipantMentions(
     return /^\s*<p>/i.exec(lead)?.[0] ?? ''
   })
 }
+
+const BODY_HANDLE_RE = /(?:^|[\s([{"'.,!?;:])@([a-z0-9_][a-z0-9_.-]*(?:@[a-z0-9.-]+\.[a-z]{2,})?)/gi
+
+/**
+ * Detect any `@handle` typed in a DM body who is NOT already a participant (or self).
+ * On Mastodon, mentioning a new account in a direct post silently adds them to the thread.
+ */
+export function findAddedDmHandles(
+  text: string,
+  participantAccts: readonly string[],
+  selfAcct?: string | null,
+): string[] {
+  if (!text || !text.includes('@')) return []
+  const known = new Set<string>()
+  const addKnown = (raw?: string | null) => {
+    if (!raw) return
+    const clean = raw.replace(/^@/, '').toLowerCase()
+    if (!clean) return
+    known.add(clean)
+    const local = clean.split('@')[0]
+    if (local) known.add(local)
+  }
+  for (const acct of participantAccts) addKnown(acct)
+  addKnown(selfAcct)
+
+  const added: string[] = []
+  const seen = new Set<string>()
+  for (const m of text.matchAll(BODY_HANDLE_RE)) {
+    const raw = (m[1] || '').replace(/[.,!?;:]+$/, '')
+    const lower = raw.toLowerCase()
+    if (!lower || seen.has(lower)) continue
+    if (known.has(lower)) continue
+    seen.add(lower)
+    added.push(raw)
+  }
+  return added
+}

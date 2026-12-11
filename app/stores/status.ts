@@ -901,6 +901,3 @@ export const useStatusStore = defineStore('status', {
     },
   },
 })
-
-/** @deprecated Use useStatusStore — kept for transitional imports */
-export const useTimelineStore = useStatusStore

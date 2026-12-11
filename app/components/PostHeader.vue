@@ -8,6 +8,8 @@ const props = defineProps<{
   accountHandle: string
   cardLabelId: string
   createdAt: string
+  editedAt?: string | null
+  topicTag?: string | null
   threadTo?: { path: string; query?: Record<string, string> } | null
   /** When false, link out to account.url instead of in-app profile */
   inAppProfile?: boolean
@@ -15,7 +17,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   profileClick: [acct: string, event: MouseEvent]
+  editHistory: []
+  topicClick: [tag: string]
 }>()
+
+const { scheduleOpen: scheduleProfileHover, scheduleClose: scheduleProfileHoverClose } =
+  useProfileHoverCard()
 </script>
 
 <template>
@@ -25,6 +32,8 @@ const emit = defineEmits<{
       type="button"
       :id="cardLabelId"
       class="status-author"
+      @pointerenter="scheduleProfileHover(account, $event.currentTarget as HTMLElement)"
+      @pointerleave="scheduleProfileHoverClose()"
       @click.stop="emit('profileClick', account.acct, $event)"
     >
       <span class="status-display-name" v-html="safeDisplayName" />
@@ -62,6 +71,25 @@ const emit = defineEmits<{
     >
       <NeoTimeAgo :date="createdAt" />
     </time>
+    <button
+      v-if="topicTag"
+      type="button"
+      class="status-topic-pill"
+      :title="`Explore #${topicTag}`"
+      @click.stop="emit('topicClick', topicTag)"
+    >
+      #{{ topicTag }}
+    </button>
+    <button
+      v-if="editedAt"
+      type="button"
+      class="status-edited-pill"
+      :title="`Edited ${formatAbsoluteTime(editedAt)} — view edit history`"
+      aria-label="View edit history"
+      @click.stop="emit('editHistory')"
+    >
+      Edited
+    </button>
     <slot />
   </header>
 </template>
@@ -134,6 +162,11 @@ const emit = defineEmits<{
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 12rem;
+
+  // Quiet narrow-column header (Threads pattern): let display name + timestamp breathe
+  @container (max-width: 280px) {
+    display: none;
+  }
 }
 
 .status-time {
@@ -147,6 +180,53 @@ const emit = defineEmits<{
     &:hover {
       text-decoration: underline;
     }
+  }
+}
+
+.status-topic-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--neo-text-secondary);
+  background: var(--neo-bg-tertiary);
+  border: none;
+  border-radius: 999px;
+  padding: 0.08rem 0.45rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  max-width: 7.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--neo-accent);
+      background: var(--neo-accent-soft);
+    }
+  }
+}
+
+.status-edited-pill {
+  font-size: 0.72rem;
+  color: var(--neo-text-muted);
+  background: transparent;
+  border: 1px solid var(--neo-border-color);
+  border-radius: 999px;
+  padding: 0.05rem 0.4rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  line-height: 1.3;
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--neo-text-primary);
+      border-color: var(--neo-text-muted);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--neo-accent);
+    outline-offset: 1px;
   }
 }
 </style>

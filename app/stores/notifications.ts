@@ -3,6 +3,7 @@ import type { mastodon } from 'masto'
 import { useInstancesStore } from './instances'
 import { activeClient, clientFor } from '~/composables/useMasto'
 import { logWarn, logError } from '~/utils/log'
+import { shouldPollNow, pollingMultiplier } from '~/utils/networkAware'
 import { mapErrorToMessage } from '~/utils/friendlyError'
 import { compareId, idGreater } from '~/utils/compareId'
 import {
@@ -503,14 +504,13 @@ export const useNotificationsStore = defineStore('notifications', {
       badgePollFailures = 0
       const schedule = () => {
         badgePollTimer = setTimeout(async () => {
-          const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
-          if (visible && useInstancesStore().hasAuthenticatedInstance) {
+          if (shouldPollNow() && useInstancesStore().hasAuthenticatedInstance) {
             const ok = await this.refreshUnreadBadge()
             badgePollFailures = ok ? 0 : badgePollFailures + 1
           }
           // stopBadgePolling during the fetch must not re-arm the timer
           if (badgePollTimer) schedule()
-        }, badgePollDelay(badgePollFailures))
+        }, Math.round(badgePollDelay(badgePollFailures) * pollingMultiplier()))
       }
       schedule()
     },

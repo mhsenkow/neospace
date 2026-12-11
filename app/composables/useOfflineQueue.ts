@@ -6,10 +6,21 @@ import { logWarn } from '~/utils/log'
 
 export type OfflineQueueItem = {
   id: string
-  kind: 'favourite' | 'unfavourite' | 'reblog' | 'unreblog' | 'status'
+  kind:
+    | 'favourite'
+    | 'unfavourite'
+    | 'reblog'
+    | 'unreblog'
+    | 'bookmark'
+    | 'unbookmark'
+    | 'status'
   statusId: string
   instanceId: string
   createdAt: number
+  /** Retry counter for transient errors */
+  attempts?: number
+  /** Stable idempotency key for status creation */
+  idempotencyKey?: string
   /** Text post or reply queued while offline */
   text?: string
   inReplyToId?: string
@@ -19,6 +30,32 @@ export type OfflineQueueItem = {
 }
 
 const STORAGE_KEY = 'neo-offline-queue-v1'
+const MAX_RETRY_ATTEMPTS = 3
+
+let onlineListenerBound = false
+let hydratedOnce = false
+
+function toggleFamily(kind: OfflineQueueItem['kind']): 'favourite' | 'reblog' | 'bookmark' | null {
+  if (kind === 'favourite' || kind === 'unfavourite') return 'favourite'
+  if (kind === 'reblog' || kind === 'unreblog') return 'reblog'
+  if (kind === 'bookmark' || kind === 'unbookmark') return 'bookmark'
+  return null
+}
+
+/** Permanent client/auth/not-found errors shouldn't retry forever on reconnect. */
+export function isPermanentQueueError(err: unknown): boolean {
+  const status =
+    typeof err === 'object' && err !== null
+      ? Number(
+          (err as { statusCode?: number; status?: number; response?: { status?: number } })
+            .statusCode ??
+            (err as { status?: number }).status ??
+            (err as { response?: { status?: number } }).response?.status ??
+            0,
+        )
+      : 0
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 410 || status === 422
+}
 
 function readQueue(): OfflineQueueItem[] {
   if (!import.meta.client) return []
@@ -41,6 +78,11 @@ function writeQueue(items: OfflineQueueItem[]) {
   }
 }
 
+export function _resetOfflineQueueForTest() {
+  onlineListenerBound = false
+  hydratedOnce = false
+}
+
 export function useOfflineQueue() {
   const items = useState<OfflineQueueItem[]>('neo-offline-queue', () => [])
   const flushing = useState('neo-offline-queue-flushing', () => false)
@@ -54,17 +96,47 @@ export function useOfflineQueue() {
       ...item,
       id: `${item.kind}:${item.statusId}:${Date.now()}`,
       createdAt: Date.now(),
+      attempts: 0,
+      ...(item.kind === 'status' && !item.idempotencyKey
+        ? {
+            idempotencyKey:
+              typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `neo-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          }
+        : {}),
     }
-    // One pending like/boost per post. Queued text posts stay; they aren't toggles.
-    const toggles = item.kind === 'favourite' || item.kind === 'unfavourite' || item.kind === 'reblog' || item.kind === 'unreblog'
+    // One pending toggle per family (like vs boost vs bookmark) per post.
+    const family = toggleFamily(item.kind)
     const next = items.value.filter((i) => {
-      if (!toggles || i.kind === 'status') return true
+      if (!family || toggleFamily(i.kind) !== family) return true
       return !(i.statusId === item.statusId && i.instanceId === item.instanceId)
     })
     next.push(row)
     items.value = next
     writeQueue(next)
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          const syncReg = reg as ServiceWorkerRegistration & {
+            sync?: { register: (tag: string) => Promise<void> }
+          }
+          return syncReg.sync?.register('loomspace-offline-queue')
+        })
+        .catch(() => {})
+    }
     return row
+  }
+
+  const remove = (id: string) => {
+    const next = items.value.filter((i) => i.id !== id)
+    items.value = next
+    writeQueue(next)
+  }
+
+  const clear = () => {
+    items.value = []
+    writeQueue([])
   }
 
   const flush = async () => {
@@ -85,18 +157,30 @@ export function useOfflineQueue() {
             await client.v1.statuses.$select(item.statusId).reblog()
           } else if (item.kind === 'unreblog') {
             await client.v1.statuses.$select(item.statusId).unreblog()
+          } else if (item.kind === 'bookmark') {
+            await client.v1.statuses.$select(item.statusId).bookmark()
+          } else if (item.kind === 'unbookmark') {
+            await client.v1.statuses.$select(item.statusId).unbookmark()
           } else if (item.kind === 'status') {
-            await client.v1.statuses.create({
-              status: item.text || '',
-              inReplyToId: item.inReplyToId,
-              visibility: item.visibility,
-              spoilerText: item.spoilerText || undefined,
-              language: item.language || undefined,
-            })
+            await client.v1.statuses.create(
+              {
+                status: item.text || '',
+                inReplyToId: item.inReplyToId,
+                visibility: item.visibility,
+                spoilerText: item.spoilerText || undefined,
+                language: item.language || undefined,
+              },
+              item.idempotencyKey
+                ? { requestInit: { headers: { 'Idempotency-Key': item.idempotencyKey } } }
+                : undefined,
+            )
           }
         } catch (e) {
           logWarn('offline queue item failed', e)
-          remaining.push(item)
+          const attempts = (item.attempts ?? 0) + 1
+          if (!isPermanentQueueError(e) && attempts < MAX_RETRY_ATTEMPTS) {
+            remaining.push({ ...item, attempts })
+          }
         }
       }
       items.value = remaining
@@ -107,12 +191,18 @@ export function useOfflineQueue() {
   }
 
   if (import.meta.client) {
-    hydrate()
-    window.addEventListener('online', () => {
-      void flush()
-    })
-    if (navigator.onLine) void flush()
+    if (!hydratedOnce) {
+      hydratedOnce = true
+      hydrate()
+    }
+    if (!onlineListenerBound) {
+      onlineListenerBound = true
+      window.addEventListener('online', () => {
+        void flush()
+      })
+    }
+    if (navigator.onLine && items.value.length) void flush()
   }
 
-  return { items, enqueue, flush, hydrate, flushing }
+  return { items, enqueue, remove, clear, flush, hydrate, flushing }
 }

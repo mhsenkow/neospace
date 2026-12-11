@@ -173,7 +173,7 @@ const exportAppearance = () => {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = 'neospace-appearance.json'
+  a.download = 'loomspace-appearance.json'
   a.click()
   // Revoking synchronously can cancel the download in Safari / Firefox
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -590,10 +590,6 @@ const fontPreviewStack = (fontId: NeoFontId) => {
 </template>
 
 <style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-
 .settings-theme-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));

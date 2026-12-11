@@ -127,9 +127,11 @@ const onFollow = async (account: mastodon.v1.Account) => {
               type="button"
               class="post-activity__tab"
               role="tab"
+              :tabindex="tab === 'likes' ? 0 : -1"
               :aria-selected="tab === 'likes'"
               :class="{ 'post-activity__tab--on': tab === 'likes' }"
               @click="tab = 'likes'"
+              @keydown="handleTablistKeydown($event, ['likes', 'reposts'] as const, tab, (t) => (tab = t))"
             >
               Likes{{ likesCount != null ? ` · ${likesCount}` : likers.length ? ` · ${likers.length}` : '' }}
             </button>
@@ -137,9 +139,11 @@ const onFollow = async (account: mastodon.v1.Account) => {
               type="button"
               class="post-activity__tab"
               role="tab"
+              :tabindex="tab === 'reposts' ? 0 : -1"
               :aria-selected="tab === 'reposts'"
               :class="{ 'post-activity__tab--on': tab === 'reposts' }"
               @click="tab = 'reposts'"
+              @keydown="handleTablistKeydown($event, ['likes', 'reposts'] as const, tab, (t) => (tab = t))"
             >
               Reposts{{ repostsCount != null ? ` · ${repostsCount}` : reposters.length ? ` · ${reposters.length}` : '' }}
             </button>

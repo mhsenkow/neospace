@@ -29,6 +29,7 @@ const scale = ref(1)
 const panX = ref(0)
 const panY = ref(0)
 const showHud = ref(false)
+const zenMode = ref(false)
 const copiedNote = ref('')
 
 const resetTransform = () => {
@@ -165,12 +166,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
  */
 const SWIPE_STEP_PX = 50
 const SWIPE_CLOSE_PX = 90
+const SWIPE_FLING_VELOCITY = 0.65
 const drag = ref<{
   id: number
   x: number
   y: number
   dx: number
   dy: number
+  t0: number
   mode: 'swipe' | 'pan'
   originPanX: number
   originPanY: number
@@ -229,6 +232,7 @@ const onPointerDown = (e: PointerEvent) => {
     y: e.clientY,
     dx: 0,
     dy: 0,
+    t0: Date.now(),
     mode,
     originPanX: panX.value,
     originPanY: panY.value,
@@ -308,9 +312,11 @@ const onPointerEnd = (e: PointerEvent) => {
 
   if (isZoomed.value) return
   const horizontal = Math.abs(d.dx) > Math.abs(d.dy)
+  const elapsed = Math.max(16, Date.now() - d.t0)
+  const vy = Math.abs(d.dy) / elapsed
   if (horizontal && hasGallery.value && Math.abs(d.dx) >= SWIPE_STEP_PX) {
     overlay.lightboxStep(d.dx < 0 ? 1 : -1)
-  } else if (!horizontal && d.dy >= SWIPE_CLOSE_PX) {
+  } else if (!horizontal && (Math.abs(d.dy) >= SWIPE_CLOSE_PX || (Math.abs(d.dy) > 36 && vy >= SWIPE_FLING_VELOCITY))) {
     overlay.closeLightbox()
   }
 }
@@ -335,16 +341,32 @@ const imgStyle = computed(() => {
   }
   const horizontal = Math.abs(d.dx) > Math.abs(d.dy)
   const x = horizontal && hasGallery.value ? d.dx * 0.6 : 0
-  const y = !horizontal && d.dy > 0 ? d.dy * 0.6 : 0
+  const y = !horizontal ? d.dy * 0.72 : 0
   return {
     transform: `translate(${x + panX.value}px, ${y + panY.value}px) scale(${scale.value})`,
-    opacity: String(Math.max(0.4, 1 - y / 400)),
+    opacity: String(Math.max(0.45, 1 - Math.abs(y) / 360)),
     transition: 'none',
   }
 })
 
 const focusCss = computed(() => focusToCssPercent(meta.value?.focus))
 const palette = computed(() => blurhashPalette(meta.value?.blurhash, 5))
+
+/** Dynamic backdrop opacity during vertical fling + ambient blurhash color bleed */
+const lightboxBackdropStyle = computed(() => {
+  const d = drag.value
+  const verticalDrag = d && d.mode === 'swipe' && !isZoomed.value && Math.abs(d.dy) > Math.abs(d.dx)
+    ? Math.abs(d.dy)
+    : 0
+  const alpha = Math.max(0.25, 0.92 - verticalDrag / 280)
+  const p = palette.value
+  const glow = p && p.length >= 2
+    ? `radial-gradient(ellipse 75% 65% at 50% 48%, color-mix(in srgb, ${p[0]} 26%, transparent), color-mix(in srgb, ${p[1]} 14%, transparent) 55%, transparent 80%), `
+    : ''
+  return {
+    background: `${glow}rgba(0, 0, 0, ${alpha.toFixed(3)})`,
+  }
+})
 const dimLabel = computed(() => {
   const w = meta.value?.width
   const h = meta.value?.height
@@ -393,7 +415,8 @@ const onImgLoad = (e: Event) => {
       v-if="overlay.lightbox.open"
       ref="rootRef"
       class="neo-lightbox"
-      :class="{ 'neo-lightbox--zoomed': isZoomed }"
+      :class="{ 'neo-lightbox--zoomed': isZoomed, 'neo-lightbox--zen': zenMode }"
+      :style="lightboxBackdropStyle"
       role="dialog"
       aria-modal="true"
       aria-label="Image viewer"
@@ -483,6 +506,15 @@ const onImgLoad = (e: Event) => {
       </button>
 
       <div class="neo-lightbox__tools" role="toolbar" aria-label="Image tools">
+        <button
+          type="button"
+          class="neo-lightbox__tool"
+          :aria-pressed="zenMode"
+          :title="zenMode ? 'Show controls' : 'Clear display'"
+          @click.stop="zenMode = !zenMode"
+        >
+          {{ zenMode ? 'Show UI' : 'Clean' }}
+        </button>
         <button
           type="button"
           class="neo-lightbox__tool"
@@ -970,6 +1002,17 @@ const onImgLoad = (e: Event) => {
   // Keep clear of the zoom tools on the right
   .neo-lightbox:has(.neo-lightbox__tools) & {
     bottom: max(3.5rem, calc(env(safe-area-inset-bottom) + 3rem));
+  }
+}
+
+.neo-lightbox--zen {
+  .neo-lightbox__alt,
+  .neo-lightbox__nav,
+  .neo-lightbox__counter,
+  .neo-lightbox__close {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
   }
 }
 </style>

@@ -584,7 +584,7 @@ export function largestRemainderSlots(counts: number[], totalSlots: number): num
   const sum = counts.reduce((a, b) => a + b, 0) || 1
   const raw = counts.map((c) => (c / sum) * totalSlots)
   const slots = raw.map((r) => Math.floor(r))
-  let remainder = totalSlots - slots.reduce((a, b) => a + b, 0)
+  const remainder = totalSlots - slots.reduce((a, b) => a + b, 0)
   const order = raw
     .map((r, i) => ({ i, frac: r - slots[i]! }))
     .sort((a, b) => b.frac - a.frac || a.i - b.i)

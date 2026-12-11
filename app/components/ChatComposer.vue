@@ -19,6 +19,7 @@ import { useKeyboardBottomInset } from '~/composables/useKeyboardViewport'
 import { mapComposeError } from '~/utils/friendlyError'
 import { mastodonLength } from '~/utils/mastodonLength'
 import { buildDirectBody, normalizeRecipientAccts } from '~/utils/dmHelpers'
+import { findAddedDmHandles } from '~/utils/dmMentions'
 import { useDraft } from '~/composables/useDraft'
 
 const props = withDefaults(
@@ -52,6 +53,11 @@ const statusStore = useStatusStore()
 const instancesStore = useInstancesStore()
 
 const content = ref('')
+
+const addedDmHandles = computed(() => {
+  const recips = normalizeRecipientAccts([...(props.recipientAccts || []), props.recipientAcct])
+  return findAddedDmHandles(content.value, recips, instancesStore.currentUser?.acct)
+})
 
 // Text-only draft, restored on mount. Attachments and the pending bubble can't be
 // persisted (media ids are server-bound), but what was typed is never thrown away.
@@ -496,6 +502,14 @@ onMounted(() => {
         </div>
       </div>
 
+      <p
+        v-if="addedDmHandles.length"
+        class="chat-composer__privacy-warn"
+        role="status"
+      >
+        Mentioning {{ addedDmHandles.map((h) => `@${h}`).join(', ') }} will add them to this private conversation.
+      </p>
+
       <p v-if="error" class="chat-composer__error" role="alert">{{ error }}</p>
 
       <div class="chat-composer__row">
@@ -839,6 +853,17 @@ onMounted(() => {
   &::placeholder {
     color: var(--neo-text-muted);
   }
+}
+
+.chat-composer__privacy-warn {
+  margin: 0 0 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--neo-warning, #c97a00) 45%, transparent);
+  background: color-mix(in srgb, var(--neo-warning, #c97a00) 12%, var(--neo-bg-secondary));
+  color: var(--neo-text-primary);
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
 
 .chat-composer__error {

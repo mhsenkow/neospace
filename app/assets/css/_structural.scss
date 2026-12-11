@@ -114,6 +114,24 @@
   
   // Base spacing unit (for calculations)
   --neo-spacing-unit: #{vars.$spacing-unit};
+
+  // === Feed Card & Content-Rail Geometry (Threads / X 52px alignment system) ===
+  --neo-avatar-size: 36px;
+  --neo-card-gutter: 0.75rem;
+  --neo-rail-offset: calc(var(--neo-avatar-size) + var(--neo-card-gutter));
+  --neo-card-pad-x: 0.875rem;
+  --neo-card-pad-y: 0.8125rem;
+  --neo-divider-hairline: color-mix(in srgb, var(--neo-border-color) 62%, transparent);
+
+  @media (min-width: 400px) {
+    --neo-avatar-size: 40px;
+  }
+
+  @media (max-width: 1023px) {
+    // Calm Threads/X mobile breathing room (12px 16px)
+    --neo-card-pad-x: 1rem;
+    --neo-card-pad-y: 0.75rem;
+  }
   
   // === Motion (Twelve Principles) ===
   // Directional easing: Slow Out / Slow In / on-screen / follow-through / anticipation

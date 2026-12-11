@@ -106,28 +106,32 @@ const emit = defineEmits<{
   overflow: visible;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: nowrap;
   gap: 0.15rem;
   margin-top: 0.5rem;
-  margin-left: -0.35rem;
-  max-width: 100%;
+  margin-left: -0.45rem;
+  max-width: 26rem;
+  width: calc(100% + 0.45rem);
   min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .status-action {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.45rem 0.5rem;
+  padding: 0.45rem 0.55rem;
   min-height: 40px;
   min-width: 40px;
   justify-content: center;
   flex-shrink: 0;
   font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
   color: var(--neo-text-muted);
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: 999px;
   cursor: pointer;
   transition:
     background-color var(--neo-dur-instant, 90ms) var(--neo-ease-out),
@@ -148,6 +152,29 @@ const emit = defineEmits<{
   @include hover(':not(:disabled)') {
     background: var(--neo-bg-tertiary);
     color: var(--neo-text-primary);
+  }
+
+  // Per-action tinted circular halos (X pattern)
+  &--like {
+    @include hover(':not(:disabled)') {
+      background: color-mix(in srgb, var(--neo-like, #e11d48) 12%, transparent);
+      color: var(--neo-like, #e11d48);
+    }
+  }
+
+  &--boost {
+    @include hover(':not(:disabled)') {
+      background: color-mix(in srgb, var(--neo-boost, var(--neo-success)) 12%, transparent);
+      color: var(--neo-boost, var(--neo-success));
+    }
+  }
+
+  &--reply,
+  &--bookmark {
+    @include hover(':not(:disabled)') {
+      background: color-mix(in srgb, var(--neo-accent) 12%, transparent);
+      color: var(--neo-accent);
+    }
   }
 
   &:active:not(:disabled) {
@@ -354,15 +381,15 @@ const emit = defineEmits<{
 
 @keyframes count-tick-pop {
   0% {
-    transform: translateY(3px) scale(0.88);
-    opacity: 0.65;
+    transform: translateY(8px);
+    opacity: 0;
   }
-  55% {
-    transform: translateY(-2px) scale(1.1);
+  65% {
+    transform: translateY(-1.5px);
     opacity: 1;
   }
   100% {
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
     opacity: 1;
   }
 }

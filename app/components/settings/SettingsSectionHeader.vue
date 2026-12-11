@@ -2,8 +2,10 @@
 /**
  * Heading block shared by every Settings panel (icon + title + description).
  */
+import type { NeoIconName } from '~/utils/neoIcons'
+
 defineProps<{
-  category?: { icon?: string; label?: string; description?: string } | null
+  category?: { icon?: NeoIconName; label?: string; description?: string } | null
 }>()
 </script>
 
@@ -12,7 +14,7 @@ defineProps<{
     <h2>
       <NeoIcon
         v-if="category?.icon"
-        :name="(category.icon as any)"
+        :name="category.icon"
         :size="18"
         :stroke="1.75"
       />

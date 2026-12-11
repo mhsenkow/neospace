@@ -14,6 +14,7 @@ import {
   isFeedbackKind,
 } from '../../shared/feedbackConstants'
 import { allowRequest, clientIp, rawClientIp } from '../utils/rateLimit'
+import { hostAllowed, jsonResponse, originAllowed, readBodyCapped as readBodyCappedShared } from '../utils/http'
 
 interface Env {
   GITHUB_TOKEN?: string
@@ -28,64 +29,14 @@ const GITHUB_FETCH_TIMEOUT_MS = 30_000
 const RATE_LIMIT = 5
 const RATE_WINDOW_MS = 60 * 60 * 1000
 
-const ALLOWED_ORIGINS = new Set([
-  'https://neospace.ibm.io',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-])
-
-const ALLOWED_HOSTS = new Set([
-  'neospace.ibm.io',
-  'localhost',
-  '127.0.0.1',
-  'neospace-dc4.pages.dev',
-])
-
-/**
- * Same-origin requests are always fine: it covers `wrangler pages dev` (:8788),
- * `nuxt dev` on any port and previews without hand-keeping every local port. The
- * lists below add the production host and Pages previews for cross-origin callers.
- */
-function originAllowed(origin: string | null, requestUrl?: string): boolean {
-  if (!origin) return false
-  try {
-    if (requestUrl && origin === new URL(requestUrl).origin) return true
-  } catch {
-    /* malformed request URL — fall through to the allowlist */
-  }
-  if (ALLOWED_ORIGINS.has(origin)) return true
-  try {
-    const host = new URL(origin).hostname
-    return host === 'neospace-dc4.pages.dev' || host.endsWith('.neospace-dc4.pages.dev')
-  } catch {
-    return false
-  }
-}
-
-function hostAllowed(hostname: string): boolean {
-  if (ALLOWED_HOSTS.has(hostname)) return true
-  return hostname.endsWith('.neospace-dc4.pages.dev')
-}
-
-const JSON_SECURITY_HEADERS: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-}
-
 function json(
   data: unknown,
   status = 200,
   extraHeaders?: Record<string, string>,
 ): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...JSON_SECURITY_HEADERS,
-      ...extraHeaders,
-    },
+  return jsonResponse(data, status, {
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
   })
 }
 
@@ -114,27 +65,8 @@ async function verifyTurnstile(
 
 /** Read at most `max` bytes — Content-Length is optional (chunked uploads). */
 async function readBodyCapped(request: Request, max: number): Promise<string | null> {
-  if (!request.body) return ''
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > max) {
-      await reader.cancel().catch(() => {})
-      return null
-    }
-    chunks.push(value)
-  }
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const c of chunks) {
-    bytes.set(c, offset)
-    offset += c.byteLength
-  }
-  return new TextDecoder().decode(bytes)
+  const res = await readBodyCappedShared(request, max)
+  return res.ok ? res.text : null
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')

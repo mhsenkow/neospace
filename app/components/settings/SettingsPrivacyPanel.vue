@@ -287,10 +287,6 @@ const submitBlockDomain = async () => {
 </template>
 
 <style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-
 .settings-group + .settings-group {
   margin-top: 0.85rem;
 }

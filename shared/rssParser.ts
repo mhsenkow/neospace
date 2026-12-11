@@ -246,7 +246,7 @@ export function isBlockedRssHost(hostname: string): boolean {
   if (v4) {
     const parts = v4.slice(1).map(Number)
     if (parts.some((n) => n > 255)) return true
-    const [a, b] = parts
+    const [a, b, c] = parts
     if (a === 10) return true
     if (a === 127) return true
     if (a === 0) return true
@@ -254,6 +254,9 @@ export function isBlockedRssHost(hostname: string): boolean {
     if (a === 172 && b! >= 16 && b! <= 31) return true
     if (a === 192 && b === 168) return true
     if (a === 100 && b! >= 64 && b! <= 127) return true // CGNAT
+    if (a === 192 && b === 0 && c === 0) return true // IETF protocol assignments
+    if (a === 198 && (b === 18 || b === 19)) return true // Benchmarking
+    if (a! >= 224) return true // Multicast (224/4) & reserved/broadcast (240/4)
     return false
   }
 
@@ -261,20 +264,68 @@ export function isBlockedRssHost(hostname: string): boolean {
   const v6 = host.replace(/^\[|\]$/g, '')
   if (v6.includes(':')) {
     const h = v6.toLowerCase()
-    if (h === '::1' || h === '::') return true
+    if (
+      h === '::1' ||
+      h === '::' ||
+      /^0{1,4}(:0{1,4}){6}:0{0,3}[01]$/.test(h)
+    ) {
+      return true
+    }
     if (h.startsWith('fc') || h.startsWith('fd')) return true // ULA
     if (h.startsWith('fe8') || h.startsWith('fe9') || h.startsWith('fea') || h.startsWith('feb')) {
       return true // link-local
     }
-    if (h.startsWith('::ffff:')) {
-      // IPv4-mapped — re-check the embedded v4
-      const mapped = h.slice('::ffff:'.length)
-      return isBlockedRssHost(mapped)
+    if (h.startsWith('ff')) return true // IPv6 multicast
+    if (h.startsWith('64:ff9b:') || h.startsWith('0064:ff9b:')) return true // NAT64
+    if (h.startsWith('100::') || h.startsWith('0100::')) return true // Discard prefix
+    if (h.startsWith('::ffff:') || h.startsWith('0:0:0:0:0:ffff:')) {
+      const mapped = h.slice(h.lastIndexOf('ffff:') + 'ffff:'.length)
+      // Dotted quad (e.g. ::ffff:127.0.0.1)
+      if (mapped.includes('.')) return isBlockedRssHost(mapped)
+      // Hex pair (e.g. ::ffff:7f00:1 -> 127.0.0.1)
+      const hexPair = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+      if (hexPair) {
+        const hi = parseInt(hexPair[1]!, 16)
+        const lo = parseInt(hexPair[2]!, 16)
+        const ipv4 = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`
+        return isBlockedRssHost(ipv4)
+      }
+      return true
     }
     return false
   }
 
   return false
+}
+
+/**
+ * Extract RSS/Atom feed URLs advertised in an HTML page's `<link rel="alternate">` tags.
+ * All discovered URLs are resolved against `baseUrl` and vetted with `sanitizeRssFetchUrl`.
+ */
+export function discoverFeedLinks(html: string, baseUrl: string): string[] {
+  if (!html || !baseUrl) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const m of html.matchAll(/<link\b([^>]{1,600})>/gi)) {
+    const attrs = m[1] || ''
+    if (!/\brel\s*=\s*["']?[^"'>]*\balternate\b/i.test(attrs)) continue
+    if (!/\btype\s*=\s*["']?application\/(?:rss|atom)\+xml/i.test(attrs)) continue
+    const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i)
+    const rawHref = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? '').trim()
+    if (!rawHref) continue
+    try {
+      const resolved = new URL(rawHref, baseUrl).toString()
+      const safe = sanitizeRssFetchUrl(resolved)
+      if (safe && !seen.has(safe)) {
+        seen.add(safe)
+        out.push(safe)
+      }
+    } catch {
+      /* ignore malformed href */
+    }
+    if (out.length >= 5) break
+  }
+  return out
 }
 
 /**

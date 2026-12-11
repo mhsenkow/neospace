@@ -58,10 +58,11 @@ export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (e.shiftKey && key.length === 1) return
 
-    let idx = cards.findIndex((c) => c === active || c.contains(active as Node))
+    const idx = cards.findIndex((c) => c === active || c.contains(active as Node))
 
-    if (key === 'j' || key === 'k') {
+    if (key === 'j' || key === 'k' || key === 'PageDown' || key === 'PageUp') {
       e.preventDefault()
+      const jump = key === 'PageDown' || key === 'PageUp' ? 5 : 1
       let next: number
       if (idx < 0) {
         // Nothing focused yet: start at the first card actually on screen, not card 0
@@ -73,15 +74,31 @@ export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
         )
       } else {
         next =
-          key === 'j'
-            ? Math.min(idx + 1, cards.length - 1)
-            : Math.max(idx <= 0 ? 0 : idx - 1, 0)
+          key === 'j' || key === 'PageDown'
+            ? Math.min(idx + jump, cards.length - 1)
+            : Math.max(idx <= 0 ? 0 : idx - jump, 0)
       }
       const card = cards[next]
       if (!card) return
       card.focus({ preventScroll: true })
       card.scrollIntoView({ block: 'nearest' })
       return
+    }
+
+    if (idx >= 0 && (key === 'l' || key === 'b' || key === 'r')) {
+      const card = cards[idx]
+      const selector =
+        key === 'l'
+          ? 'button[aria-label*="Like" i], button[aria-label*="Unlike" i], button[aria-label*="Favourite" i]'
+          : key === 'b'
+            ? 'button[aria-label*="Boost" i], button[aria-label*="Repost" i]'
+            : 'button[aria-label*="Reply" i]'
+      const btn = card?.querySelector<HTMLButtonElement>(selector)
+      if (btn && !btn.disabled) {
+        e.preventDefault()
+        btn.click()
+        return
+      }
     }
 
     if (e.key === 'Enter' || key === 'o') {

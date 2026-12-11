@@ -197,9 +197,7 @@ export function useKeyboardViewport(
     focusTimer = setTimeout(() => {
       focusTimer = null
       scheduleSync()
-      const reduced =
-        document.documentElement.classList.contains('reduce-motion') ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const reduced = usePrefersReducedMotion().value
       scrollFieldIntoKeyboardView(el, { behavior: reduced ? 'auto' : 'smooth' })
     }, keyboardOpen.value ? 80 : 300)
   }

@@ -50,10 +50,6 @@ const formatDate = (iso: string) => {
 </template>
 
 <style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-
 .settings-whats-new__entry {
   padding: 1rem 0;
   border-bottom: 1px solid var(--neo-border-color);

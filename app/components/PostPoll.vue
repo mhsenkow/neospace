@@ -28,9 +28,8 @@ const emit = defineEmits<{
 const groupName = `poll-${useId()}`
 const selected = ref<number[]>([])
 
-// Shared clock: Date.now() inside a computed isn't reactive, so tick while the poll is open
-const now = ref(Date.now())
-let tick: ReturnType<typeof setInterval> | null = null
+// Shared clock across all mounted PostPoll instances (visibility-aware 30s ticker)
+const now = useSharedPollClock()
 const expiresAtMs = computed(() => {
   const at = props.poll.expiresAt ? Date.parse(props.poll.expiresAt) : NaN
   return Number.isFinite(at) ? at : null
@@ -38,18 +37,6 @@ const expiresAtMs = computed(() => {
 const isClosed = computed(
   () => !!props.poll.expired || (expiresAtMs.value !== null && expiresAtMs.value <= now.value),
 )
-onMounted(() => {
-  tick = setInterval(() => {
-    now.value = Date.now()
-    if (isClosed.value && tick) {
-      clearInterval(tick)
-      tick = null
-    }
-  }, 30_000)
-})
-onUnmounted(() => {
-  if (tick) clearInterval(tick)
-})
 
 const instances = useInstancesStore()
 

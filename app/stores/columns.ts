@@ -534,7 +534,7 @@ export const useColumnsStore = defineStore('columns', {
       }
       try {
         const key = this.storageBucketKey(this.accountKey)
-        let byAccount: Record<string, StoredLayoutMeta> = {}
+        const byAccount: Record<string, StoredLayoutMeta> = {}
         try {
           const existing = localStorage.getItem(STORAGE_KEY)
           if (existing) {

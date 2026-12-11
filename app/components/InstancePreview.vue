@@ -337,8 +337,10 @@ const TABS: { id: PreviewTab; label: string }[] = [
               type="button"
               role="tab"
               class="preview-tab"
+              :tabindex="tab === t.id ? 0 : -1"
               :aria-selected="tab === t.id"
               @click="tab = t.id"
+              @keydown="handleTablistKeydown($event, TABS.map((x) => x.id), tab, (id) => (tab = id))"
             >
               {{ t.label }}
             </button>

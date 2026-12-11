@@ -3,6 +3,8 @@ import { useBoardCoach } from '~/composables/useBoardCoach'
 
 const { open, step, next, skip, steps } = useBoardCoach()
 const current = computed(() => steps[step.value] || steps[0]!)
+const dialogEl = ref<HTMLElement | null>(null)
+useFocusTrap(dialogEl, open, { onEscape: skip })
 </script>
 
 <template>
@@ -12,7 +14,7 @@ const current = computed(() => steps[step.value] || steps[0]!)
     max-height="min(70dvh, 100%)"
     @close="skip"
   >
-    <div class="board-coach" role="dialog" aria-modal="true" aria-labelledby="board-coach-title">
+    <div ref="dialogEl" class="board-coach" role="dialog" aria-modal="true" aria-labelledby="board-coach-title" tabindex="-1">
       <p class="board-coach__eyebrow">Quick tour · {{ step + 1 }} / {{ steps.length }}</p>
       <h2 id="board-coach-title" class="board-coach__title">{{ current.title }}</h2>
       <p class="board-coach__body">{{ current.body }}</p>

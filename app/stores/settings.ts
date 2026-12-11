@@ -44,151 +44,23 @@ import { normalizeDomainInput } from '~/utils/domainInput'
 import { listenSuiteLook, readSuiteLook, writeSuiteLook } from '~/utils/suiteLook'
 import { logWarn, logError } from '~/utils/log'
 import { readingPrefsFrom, type ReadingPrefs } from '~/utils/readingPrefs'
+import {
+  SETTINGS_CATEGORIES,
+  SETTINGS_TARGETS,
+  settingsKeywordMatches,
+  firstSettingsTarget,
+  type SettingsCategory,
+  type SettingsSearchTarget,
+} from '~/data/settingsMetadata'
 
-// Settings categories for the sidebar
-export interface SettingsCategory {
-  id: string
-  label: string
-  icon: string
-  description?: string
-  keywords?: string[]
+export {
+  SETTINGS_CATEGORIES,
+  SETTINGS_TARGETS,
+  settingsKeywordMatches,
+  firstSettingsTarget,
+  type SettingsCategory,
+  type SettingsSearchTarget,
 }
-
-/**
- * Prefix match on the keyword or any word of it ("sign out" ← "out"). Substring and reverse
- * matching made short keywords fire inside longer words (`ai` in "email", `ui` in "build").
- */
-export function settingsKeywordMatches(keywords: string[] | undefined, query: string): boolean {
-  const q = query.trim().toLowerCase()
-  if (!q) return false
-  return !!keywords?.some((k) => k.startsWith(q) || k.split(/\s+/).some((w) => w.startsWith(q)))
-}
-
-/** A control inside a category. Search opens that category and scrolls here. */
-export interface SettingsSearchTarget {
-  id: string
-  category: string
-  label: string
-  keywords: string[]
-}
-
-export const SETTINGS_TARGETS: SettingsSearchTarget[] = [
-  { id: 'setting-display-name', category: 'profile', label: 'Display name', keywords: ['name', 'display', 'profile'] },
-  { id: 'setting-bio', category: 'profile', label: 'Bio', keywords: ['bio', 'about', 'note'] },
-  { id: 'setting-discoverable', category: 'profile', label: 'Discoverable', keywords: ['discoverable', 'discovery', 'directory', 'bot'] },
-  { id: 'setting-remember-search', category: 'privacy', label: 'Remember searches', keywords: ['remember', 'explore', 'searches'] },
-  { id: 'setting-follow-approval', category: 'privacy', label: 'Follow approval', keywords: ['locked', 'approve', 'approval', 'private'] },
-  { id: 'setting-muted', category: 'privacy', label: 'Muted accounts', keywords: ['mute', 'muted'] },
-  { id: 'setting-blocked', category: 'privacy', label: 'Blocked accounts', keywords: ['block', 'blocked'] },
-  { id: 'setting-blocked-domains', category: 'privacy', label: 'Blocked domains', keywords: ['domain', 'domains'] },
-  { id: 'setting-theme', category: 'appearance', label: 'Theme', keywords: ['theme', 'dark', 'light', 'color'] },
-  { id: 'setting-chrome', category: 'appearance', label: 'Chrome', keywords: ['chrome', 'ui'] },
-  { id: 'setting-type', category: 'appearance', label: 'Typography', keywords: ['font', 'type', 'typography', 'dyslexic'] },
-  { id: 'setting-font-size', category: 'appearance', label: 'Font size', keywords: ['size', 'font size'] },
-  { id: 'setting-radius', category: 'appearance', label: 'Corners', keywords: ['radius', 'corners', 'round'] },
-  { id: 'setting-flip', category: 'appearance', label: 'Flip text', keywords: ['flip'] },
-  { id: 'setting-density', category: 'appearance', label: 'Density', keywords: ['density', 'compact', 'packed'] },
-  { id: 'setting-lines', category: 'appearance', label: 'Lines', keywords: ['lines', 'outline'] },
-  { id: 'setting-motion', category: 'appearance', label: 'Motion', keywords: ['motion', 'animation', 'reduce'] },
-  { id: 'setting-visibility', category: 'posting', label: 'Default visibility', keywords: ['visibility', 'public', 'unlisted', 'direct', 'followers'] },
-  { id: 'setting-sensitive', category: 'posting', label: 'Sensitive media', keywords: ['sensitive', 'cw', 'warning'] },
-  { id: 'setting-media-quality', category: 'posting', label: 'Photo upload size', keywords: ['quality', 'photo', 'upload', 'image', 'media'] },
-  { id: 'setting-filters', category: 'filters', label: 'Filters', keywords: ['filter', 'filters', 'keyword', 'words'] },
-  { id: 'setting-sign-out', category: 'account', label: 'Sign out', keywords: ['logout', 'sign out', 'signout'] },
-]
-
-function targetMatches(target: SettingsSearchTarget, query: string): boolean {
-  const q = query.trim().toLowerCase()
-  if (q.length < 2) return false
-  return target.label.toLowerCase().includes(q) || settingsKeywordMatches(target.keywords, q)
-}
-
-/** First control the query names, so search can open its panel and scroll to it. */
-export function firstSettingsTarget(query: string): SettingsSearchTarget | null {
-  const q = query.trim()
-  if (q.length < 2) return null
-  return SETTINGS_TARGETS.find((target) => targetMatches(target, q)) ?? null
-}
-
-export const SETTINGS_CATEGORIES: SettingsCategory[] = [
-  {
-    id: 'whats-new',
-    label: "What's new",
-    icon: 'sparkle',
-    description: 'Short notes on recent LoomSpace updates',
-    keywords: ['changelog', 'updates', 'release', 'notes', 'tldr', 'version', 'shipped'],
-  },
-  {
-    id: 'profile',
-    label: 'Profile',
-    icon: 'user',
-    description: 'Your public profile information',
-    keywords: ['name', 'bio', 'display', 'about', 'discoverable', 'discovery', 'directory'],
-  },
-  {
-    id: 'privacy',
-    label: 'Privacy & Safety',
-    icon: 'lock',
-    description: 'Control who can see your content',
-    keywords: ['mute', 'block', 'locked', 'private', 'approve', 'safety', 'hide', 'domain', 'domains'],
-  },
-  {
-    id: 'notifications',
-    label: 'Notifications',
-    icon: 'bell',
-    description: 'Manage your notification preferences',
-    keywords: ['alerts', 'mentions', 'email', 'activity', 'server'],
-  },
-  {
-    id: 'appearance',
-    label: 'Appearance',
-    icon: 'palette',
-    description: 'Customize how LoomSpace looks',
-    keywords: ['theme', 'dark', 'light', 'font', 'dyslexic', 'density', 'radius', 'ui', 'contrast', 'motion', 'css', 'size', 'corners', 'chrome', 'flip', 'lines'],
-  },
-  {
-    id: 'posting',
-    label: 'Posting Defaults',
-    icon: 'pen',
-    description: 'Default settings for new posts',
-    keywords: ['visibility', 'public', 'unlisted', 'followers', 'sensitive', 'cw', 'compose', 'photo', 'photos', 'upload', 'quality', 'image', 'media'],
-  },
-  {
-    id: 'filters',
-    label: 'Filters',
-    icon: 'ban',
-    description: 'Content filters and muted words',
-    keywords: ['mute', 'keyword', 'hide', 'words', 'phrases'],
-  },
-  {
-    id: 'account',
-    label: 'Account',
-    icon: 'settings',
-    description: 'Account settings and data',
-    keywords: ['logout', 'sign out', 'clear', 'data', 'export', 'instance', 'linked', 'accounts'],
-  },
-  {
-    id: 'humans',
-    label: 'Humans first',
-    icon: 'heart',
-    description: 'Why LoomSpace exists — people over farms',
-    keywords: [
-      'human',
-      'humans',
-      'bot',
-      'bots',
-      'intent',
-      'mission',
-      'values',
-      'ai',
-      'reality',
-      'photo',
-      'verify',
-      'proof',
-      'edward',
-    ],
-  },
-]
 
 // Mastodon preferences structure
 interface MastodonPreferences {
@@ -464,7 +336,12 @@ export const useSettingsStore = defineStore('settings', {
           cat.label.toLowerCase().includes(query) ||
           cat.description?.toLowerCase().includes(query) ||
           settingsKeywordMatches(cat.keywords, query) ||
-          SETTINGS_TARGETS.some((target) => target.category === cat.id && targetMatches(target, query)),
+          SETTINGS_TARGETS.some(
+            (target) =>
+              target.category === cat.id &&
+              (target.label.toLowerCase().includes(query) ||
+                settingsKeywordMatches(target.keywords, query)),
+          ),
       )
     },
     
@@ -719,15 +596,7 @@ export const useSettingsStore = defineStore('settings', {
      */
     saveLocalPreferences() {
       if (typeof window === 'undefined') return
-      
-      try {
-        localStorage.setItem(
-          LOCAL_PREFS_KEY,
-          JSON.stringify({ v: LOCAL_PREFS_VERSION, ...this.localPreferences }),
-        )
-      } catch (e) {
-        logError('Failed to save local preferences:', e)
-      }
+      mergeStoredLocalPrefs({ ...this.localPreferences })
     },
     
     /**
@@ -960,17 +829,22 @@ export const useSettingsStore = defineStore('settings', {
     async blockDomain(domain: string) {
       const normalized = normalizeDomainInput(domain)
       if (!normalized) throw new Error('Enter a domain like example.social')
+      const ownerId = useInstancesStore().activeAccountId
       this.setModerationPending('block-domain', normalized, true)
       this.error = null
       try {
         const client = this.getClient()
         await client.v1.domainBlocks.create({ domain: normalized })
-        if (!this.blockedDomains.includes(normalized)) {
-          this.blockedDomains = [...this.blockedDomains, normalized].sort()
+        if (useInstancesStore().activeAccountId === ownerId) {
+          if (!this.blockedDomains.includes(normalized)) {
+            this.blockedDomains = [...this.blockedDomains, normalized].sort()
+          }
+          this.saveSuccess = true
         }
-        this.saveSuccess = true
       } catch (e: unknown) {
-        this.error = e instanceof Error ? e.message : 'Failed to block domain'
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.error = e instanceof Error ? e.message : 'Failed to block domain'
+        }
         throw e
       } finally {
         this.setModerationPending('block-domain', normalized, false)
@@ -1000,20 +874,22 @@ export const useSettingsStore = defineStore('settings', {
         // The PATCH goes to this account even if the user switches mid-request
         const ownerId = instancesStore.activeAccountId
 
-        const updateData: any = {}
-        
-        if (data.displayName !== undefined) updateData.displayName = data.displayName
-        if (data.note !== undefined) updateData.note = data.note
-        if (data.locked !== undefined) updateData.locked = data.locked
-        if (data.bot !== undefined) updateData.bot = data.bot
-        if (data.discoverable !== undefined) updateData.discoverable = data.discoverable
-        if (data.avatar) updateData.avatar = data.avatar
-        if (data.header) updateData.header = data.header
-        if (data.fields) {
-          updateData.fieldsAttributes = data.fields.map(f => ({
-            name: f.name,
-            value: f.value,
-          }))
+        const updateData: mastodon.rest.v1.UpdateCredentialsParams = {
+          ...(data.displayName !== undefined ? { displayName: data.displayName } : {}),
+          ...(data.note !== undefined ? { note: data.note } : {}),
+          ...(data.locked !== undefined ? { locked: data.locked } : {}),
+          ...(data.bot !== undefined ? { bot: data.bot } : {}),
+          ...(data.discoverable !== undefined ? { discoverable: data.discoverable } : {}),
+          ...(data.avatar ? { avatar: data.avatar } : {}),
+          ...(data.header ? { header: data.header } : {}),
+          ...(data.fields
+            ? {
+                fieldsAttributes: data.fields.map((f) => ({
+                  name: f.name,
+                  value: f.value,
+                })),
+              }
+            : {}),
         }
         
         const updated = await client.v1.accounts.updateCredentials(updateData)
@@ -1196,6 +1072,7 @@ export const useSettingsStore = defineStore('settings', {
       filterAction?: 'warn' | 'hide'
       expiresIn?: number
     }) {
+      const ownerId = useInstancesStore().activeAccountId
       this.isSaving = true
       this.error = null
       
@@ -1213,12 +1090,16 @@ export const useSettingsStore = defineStore('settings', {
           })),
         })
         
-        this.filters.push(filter)
-        this.saveSuccess = true
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.filters.push(filter)
+          this.saveSuccess = true
+        }
         
         return filter
       } catch (e: unknown) {
-        this.error = e instanceof Error && e.message ? e.message : 'Failed to create filter'
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.error = e instanceof Error && e.message ? e.message : 'Failed to create filter'
+        }
         throw e
       } finally {
         this.isSaving = false
@@ -1229,15 +1110,20 @@ export const useSettingsStore = defineStore('settings', {
      * Delete a filter
      */
     async deleteFilter(filterId: string) {
+      const ownerId = useInstancesStore().activeAccountId
       this.setModerationPending('delete-filter', filterId, true)
       this.error = null
       try {
         const client = this.getClient()
         await client.v2.filters.$select(filterId).remove()
-        this.filters = this.filters.filter(f => f.id !== filterId)
-        this.saveSuccess = true
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.filters = this.filters.filter(f => f.id !== filterId)
+          this.saveSuccess = true
+        }
       } catch (e: unknown) {
-        this.error = e instanceof Error ? e.message : 'Failed to delete filter'
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.error = e instanceof Error ? e.message : 'Failed to delete filter'
+        }
         throw e
       } finally {
         this.setModerationPending('delete-filter', filterId, false)
@@ -1248,14 +1134,19 @@ export const useSettingsStore = defineStore('settings', {
      * Unmute an account
      */
     async unmuteAccount(accountId: string) {
+      const ownerId = useInstancesStore().activeAccountId
       this.setModerationPending('unmute', accountId, true)
       this.error = null
       try {
         const client = this.getClient()
         await client.v1.accounts.$select(accountId).unmute()
-        this.mutedAccounts = this.mutedAccounts.filter(a => a.id !== accountId)
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.mutedAccounts = this.mutedAccounts.filter(a => a.id !== accountId)
+        }
       } catch (e: unknown) {
-        this.error = e instanceof Error ? e.message : 'Failed to unmute account'
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.error = e instanceof Error ? e.message : 'Failed to unmute account'
+        }
         throw e
       } finally {
         this.setModerationPending('unmute', accountId, false)
@@ -1266,14 +1157,19 @@ export const useSettingsStore = defineStore('settings', {
      * Unblock an account
      */
     async unblockAccount(accountId: string) {
+      const ownerId = useInstancesStore().activeAccountId
       this.setModerationPending('unblock', accountId, true)
       this.error = null
       try {
         const client = this.getClient()
         await client.v1.accounts.$select(accountId).unblock()
-        this.blockedAccounts = this.blockedAccounts.filter(a => a.id !== accountId)
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.blockedAccounts = this.blockedAccounts.filter(a => a.id !== accountId)
+        }
       } catch (e: unknown) {
-        this.error = e instanceof Error ? e.message : 'Failed to unblock account'
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.error = e instanceof Error ? e.message : 'Failed to unblock account'
+        }
         throw e
       } finally {
         this.setModerationPending('unblock', accountId, false)
@@ -1284,14 +1180,19 @@ export const useSettingsStore = defineStore('settings', {
      * Unblock a domain
      */
     async unblockDomain(domain: string) {
+      const ownerId = useInstancesStore().activeAccountId
       this.setModerationPending('unblock-domain', domain, true)
       this.error = null
       try {
         const client = this.getClient()
         await client.v1.domainBlocks.remove({ domain })
-        this.blockedDomains = this.blockedDomains.filter(d => d !== domain)
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.blockedDomains = this.blockedDomains.filter(d => d !== domain)
+        }
       } catch (e: unknown) {
-        this.error = e instanceof Error ? e.message : 'Failed to unblock domain'
+        if (useInstancesStore().activeAccountId === ownerId) {
+          this.error = e instanceof Error ? e.message : 'Failed to unblock domain'
+        }
         throw e
       } finally {
         this.setModerationPending('unblock-domain', domain, false)

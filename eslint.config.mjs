@@ -44,11 +44,14 @@ export default [
     },
   },
   {
-    files: ['app/**/*.{vue,ts}', 'functions/**/*.ts', 'scripts/**/*.mjs', 'e2e/**/*.ts'],
+    files: ['app/**/*.{vue,ts}', 'functions/**/*.ts', 'shared/**/*.ts', 'scripts/**/*.mjs', 'e2e/**/*.ts', 'tests/**/*.ts'],
     rules: {
       'no-debugger': 'error',
       'no-var': 'error',
+      'prefer-const': 'error',
       'no-dupe-else-if': 'error',
+      'no-duplicate-case': 'error',
+      'no-constant-binary-expression': 'error',
       'no-self-compare': 'error',
       'no-unsafe-finally': 'error',
       'no-unreachable': 'error',

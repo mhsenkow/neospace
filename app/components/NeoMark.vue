@@ -13,8 +13,8 @@ withDefaults(
 
 <template>
   <span class="neo-mark" :class="{ 'neo-mark--on': active }">
-    <span class="neo-mark__glyph">ns</span>
-    <span v-if="showBrand" class="neo-mark__brand">neospace</span>
+    <span class="neo-mark__glyph">ls</span>
+    <span v-if="showBrand" class="neo-mark__brand">LoomSpace</span>
   </span>
 </template>
 

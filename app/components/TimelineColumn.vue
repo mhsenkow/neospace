@@ -26,6 +26,8 @@ import { useDeskViewport, useMobileViewport } from '~/composables/useBreakpoint'
 import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
 import { useColumnDnd } from '~/composables/useColumnDnd'
 import { useTimelineColumn } from '~/composables/useTimelineColumn'
+import { annotateSelfThreadBundles } from '~/utils/threadBundle'
+import { preloadFlipMedia } from '~/utils/flipPreload'
 import type { NeoIconName } from '~/utils/neoIcons'
 
 interface Props {
@@ -180,6 +182,33 @@ const {
   recessed: () => props.recessed,
   isMobileViewport: isMobileViewportFn,
   withPrependMotion,
+})
+
+const selfThreadBundles = computed(() =>
+  annotateSelfThreadBundles(displayRows.value.map((r) => r.status)),
+)
+
+// Smart N+1 / N+2 media preloading when Flip mode is active (respects Save-Data)
+watch(
+  () => [isFlip.value, displayRows.value.length] as const,
+  ([flip]) => {
+    if (!flip || !displayRows.value.length) return
+    preloadFlipMedia(displayRows.value.map((r) => r.status), 0, 2)
+  },
+)
+
+/** Up to 3 distinct author avatars from buffered new posts (X "New posts" pill pattern) */
+const pendingNewAvatars = computed(() => {
+  const seen = new Set<string>()
+  const avatars: string[] = []
+  for (const s of pendingNew.value) {
+    const acct = (s.reblog || s).account
+    if (!acct?.avatar || seen.has(acct.id)) continue
+    seen.add(acct.id)
+    avatars.push(acct.avatar)
+    if (avatars.length >= 3) break
+  }
+  return avatars
 })
 
 let flipRo: ResizeObserver | null = null
@@ -906,7 +935,16 @@ onUnmounted(() => {
           :aria-label="`${pendingLabel}. Jump to the top.`"
           @click="jumpToNew"
         >
-          {{ pendingLabel }}
+          <span v-if="pendingNewAvatars.length" class="column-new-pill__avatars" aria-hidden="true">
+            <img
+              v-for="(src, idx) in pendingNewAvatars"
+              :key="idx"
+              :src="src"
+              alt=""
+              class="column-new-pill__avatar"
+            />
+          </span>
+          <span>{{ pendingLabel }}</span>
         </button>
       </Transition>
 
@@ -1014,6 +1052,7 @@ onUnmounted(() => {
               :key="row.key"
               :status="row.status"
               :column-id="column.id"
+              :thread-connector="selfThreadBundles.get((row.status.reblog || row.status).id)?.connector"
               :class="{ 'post-list-enter': enteringKeys.has(row.key) }"
               :aria-posinset="idx + 1"
               :aria-setsize="feedSetSize"
@@ -1138,8 +1177,10 @@ onUnmounted(() => {
   padding: 0 0.5rem 0 0.35rem;
   height: 48px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--neo-border-color);
-  background: var(--neo-bg-primary);
+  border-bottom: 1px solid var(--neo-divider-hairline, var(--neo-border-color));
+  background: color-mix(in srgb, var(--neo-bg-primary) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   position: relative;
   z-index: 10;
 
@@ -1319,9 +1360,11 @@ onUnmounted(() => {
   position: sticky;
   top: 0.75rem;
   z-index: 8;
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   margin: 0.75rem auto;
-  padding: 0.4rem 0.9rem;
+  padding: 0.38rem 0.9rem;
   font-family: var(--neo-font-family-ui);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -1329,9 +1372,28 @@ onUnmounted(() => {
   color: var(--neo-text-inverse);
   background: var(--neo-accent);
   border: 1px solid var(--neo-accent-dark, var(--neo-accent));
-  border-radius: var(--neo-radius-sm);
+  border-radius: 999px;
   cursor: pointer;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--neo-accent) 28%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--neo-accent) 32%, transparent);
+
+  &__avatars {
+    display: inline-flex;
+    align-items: center;
+    margin-left: -0.15rem;
+  }
+
+  &__avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1.5px solid var(--neo-accent);
+    background: var(--neo-bg-tertiary);
+
+    & + & {
+      margin-left: -6px;
+    }
+  }
   transition:
     transform var(--neo-dur-quick, 160ms) var(--neo-ease-spring),
     background-color var(--neo-dur-quick, 160ms) var(--neo-ease-out),

@@ -67,7 +67,7 @@ function readHttpUrl(text: string, from: number): string | null {
 }
 
 function nextSpecialIndex(text: string, from: number): number {
-  let next = text.length
+  const next = text.length
   for (let i = from; i < text.length; i++) {
     if (text[i] === '@') return i
     if (text.startsWith('http://', i) || text.startsWith('https://', i)) return i
@@ -88,7 +88,7 @@ export function mastodonLength(text: string, opts?: { urlWeight?: number | null 
   while (i < text.length) {
     const url = readHttpUrl(text, i)
     if (url) {
-      let token = url.replace(/[.,:;!?]+$/, '')
+      const token = url.replace(/[.,:;!?]+$/, '')
       count += urlWeight === null ? graphemeLength(token) : urlWeight
       i += token.length
       continue

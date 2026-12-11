@@ -46,10 +46,15 @@ function ensureHooks() {
   hooksInstalled = true
   // Filter class tokens on the attribute itself — a regex over serialized HTML
   // also rewrote ` class="…"` inside text (e.g. HTML snippets in <code>).
-  DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
+  DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
     if (data.attrName !== 'class') return
-    // Exact names only — a prefix match would let remote HTML borrow future app classes
-    const kept = data.attrValue.split(/\s+/).filter((c) => SAFE_EMOJI_CLASSES.has(c))
+    const isCode = node.nodeName === 'CODE' || node.nodeName === 'PRE'
+    // Exact names only (plus safe `language-*` tokens on code/pre blocks)
+    const kept = data.attrValue.split(/\s+/).filter((c) => {
+      if (SAFE_EMOJI_CLASSES.has(c)) return true
+      if (isCode && /^language-[a-z0-9_-]{1,24}$/i.test(c)) return true
+      return false
+    })
     if (kept.length) data.attrValue = kept.join(' ')
     else data.keepAttr = false
   })
@@ -117,9 +122,28 @@ function filterEmojiImgs(html: string, allowedUrls?: Iterable<string> | null): s
   }
 }
 
-/** Status / profile bio HTML (links, formatting, custom-emoji spans) */
+/**
+ * Transform `||inline spoiler||` tokens outside HTML tags into interactive blur-to-reveal spans.
+ * Safe because DOMPurify has already stripped any unsafe markup.
+ */
+function transformInlineSpoilers(safeHtml: string): string {
+  if (!safeHtml.includes('||')) return safeHtml
+  // Split on HTML tags so we only rewrite text nodes
+  return safeHtml
+    .split(/(<[^>]+>)/g)
+    .map((chunk) => {
+      if (chunk.startsWith('<')) return chunk
+      return chunk.replace(
+        /\|\|([^|\n]{1,200})\|\|/g,
+        '<span class="neo-spoiler" role="button" tabindex="0" aria-label="Reveal spoiler">$1</span>',
+      )
+    })
+    .join('')
+}
+
+/** Status / profile bio HTML (links, formatting, custom-emoji spans, inline spoilers) */
 export function sanitizeStatusHtml(html: string): string {
-  return purifyWithSafeClasses(html, STATUS_TAGS, STATUS_ATTR)
+  return transformInlineSpoilers(purifyWithSafeClasses(html, STATUS_TAGS, STATUS_ATTR))
 }
 
 /**

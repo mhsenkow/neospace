@@ -1,14 +1,13 @@
 /**
  * Bootstrap Trusted Types policies before any app code assigns to script sinks.
  * Policies:
- *  - default: pass-through for Nuxt/Vite runtime
+ *  - default: enforces same-origin + Turnstile allowlist on createScriptURL
  *  - dompurify: used by DOMPurify RETURN_TRUSTED_TYPE
  *  - loomspace: explicit app policy alias
  *
  * CSP `require-trusted-types-for 'script'` forces script sinks through these policies.
- * Script `unsafe-inline` remains in CSP for Nuxt SPA + Turnstile bootstraps; boot
- * scripts themselves are external (`/boot/*.js`).
  */
+import { isAllowedTrustedScriptUrl } from '~/utils/trustedTypes'
 
 export default defineNuxtPlugin({
   name: 'trusted-types',
@@ -32,14 +31,22 @@ export default defineNuxtPlugin({
     ).trustedTypes
     if (!tt?.createPolicy) return
 
-    const passthrough = {
+    const origin = window.location.origin
+    const strictScriptUrl = (url: string): string => {
+      if (!isAllowedTrustedScriptUrl(url, origin)) {
+        throw new TypeError(`Blocked untrusted script URL: ${url}`)
+      }
+      return url
+    }
+
+    const guardedDefault = {
       createHTML: (s: string) => s,
       createScript: (s: string) => s,
-      createScriptURL: (s: string) => s,
+      createScriptURL: strictScriptUrl,
     }
 
     try {
-      if (!tt.defaultPolicy) tt.createPolicy('default', passthrough)
+      if (!tt.defaultPolicy) tt.createPolicy('default', guardedDefault)
     } catch {
       /* already created (HMR) */
     }
@@ -49,7 +56,7 @@ export default defineNuxtPlugin({
       /* already created */
     }
     try {
-      tt.createPolicy('loomspace', passthrough)
+      tt.createPolicy('loomspace', guardedDefault)
     } catch {
       /* already created */
     }

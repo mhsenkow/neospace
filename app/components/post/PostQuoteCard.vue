@@ -1,12 +1,9 @@
 <script setup lang="ts">
-/** Incoming quote embed shown under a post's text. */
+import type { QuotePreview } from '~/utils/quotePost'
+
+/** Incoming quote embed (or FEP-044f tombstone) shown under a post's text. */
 defineProps<{
-  quote: {
-    name: string
-    handle: string
-    avatar?: string | null
-    text: string
-  }
+  quote: QuotePreview
 }>()
 
 const emit = defineEmits<{
@@ -15,7 +12,16 @@ const emit = defineEmits<{
 </script>
 
 <template>
+  <div
+    v-if="quote.kind === 'tombstone'"
+    class="status-quote-card status-quote-card--tombstone"
+    role="note"
+  >
+    <NeoIcon name="lock" :size="14" :stroke="1.75" aria-hidden="true" />
+    <span>{{ quote.label }}</span>
+  </div>
   <button
+    v-else
     type="button"
     class="status-quote-card"
     :aria-label="`Quoted post by @${quote.handle}`"
@@ -33,9 +39,21 @@ const emit = defineEmits<{
       <span class="status-quote-card__meta">
         <strong>{{ quote.name }}</strong>
         <span>@{{ quote.handle }}</span>
+        <NeoTimeAgo v-if="quote.createdAt" :date="quote.createdAt" class="status-quote-card__time" />
       </span>
-      <span class="status-quote-card__text">{{ quote.text }}</span>
+      <span v-if="quote.spoilerText" class="status-quote-card__cw">
+        CW: {{ quote.spoilerText }}
+      </span>
+      <span v-else class="status-quote-card__text">{{ quote.text }}</span>
     </span>
+    <img
+      v-if="quote.mediaThumb && !quote.spoilerText"
+      :src="quote.mediaThumb"
+      alt=""
+      class="status-quote-card__thumb"
+      loading="lazy"
+      decoding="async"
+    />
   </button>
 </template>
 
@@ -54,12 +72,21 @@ const emit = defineEmits<{
   cursor: pointer;
   font: inherit;
 
-  &:hover,
-  &:focus-visible {
-    background: var(--neo-bg-hover);
+  &--tombstone {
+    align-items: center;
+    cursor: default;
+    color: var(--neo-text-muted);
+    font-size: 0.8125rem;
+  }
+
+  @media (hover: hover) {
+    &:not(&--tombstone):hover {
+      background: var(--neo-bg-hover);
+    }
   }
 
   &:focus-visible {
+    background: var(--neo-bg-hover);
     outline: 2px solid var(--neo-accent);
     outline-offset: 2px;
   }
@@ -83,6 +110,7 @@ const emit = defineEmits<{
   &__meta {
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
     gap: 0.3rem;
     font-size: 0.8125rem;
     color: var(--neo-text-muted);
@@ -91,6 +119,17 @@ const emit = defineEmits<{
       color: var(--neo-text-primary);
       font-weight: 600;
     }
+  }
+
+  &__time {
+    margin-left: auto;
+    font-size: 0.75rem;
+  }
+
+  &__cw {
+    font-size: 0.8125rem;
+    color: var(--neo-text-muted);
+    font-style: italic;
   }
 
   &__text {
@@ -102,6 +141,15 @@ const emit = defineEmits<{
     -webkit-box-orient: vertical;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+
+  &__thumb {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    align-self: center;
   }
 }
 </style>

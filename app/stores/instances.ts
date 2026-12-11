@@ -1238,7 +1238,7 @@ export const useInstancesStore = defineStore('instances', {
 
         const info = await client.v2.instance.fetch()
         if (this.previewingInstance !== ticket) return
-        this._rememberPreviewInfo(domain, mapV2InstanceInfo(info))
+        this._rememberPreviewInfo(domain.toLowerCase(), mapV2InstanceInfo(info))
 
         try {
           const timeline = await client.v1.timelines.public.list({

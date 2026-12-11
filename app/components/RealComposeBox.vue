@@ -516,6 +516,12 @@ const isOverLimit = computed(() => characterCount.value > effectiveMaxLength.val
 const isNearLimit = computed(
   () => characterCount.value > effectiveMaxLength.value * 0.9 && !isOverLimit.value,
 )
+const CHAR_RING_CIRCUMFERENCE = 2 * Math.PI * 8
+const charRingOffset = computed(() => {
+  const ratio = Math.min(1, Math.max(0, characterCount.value / Math.max(1, effectiveMaxLength.value)))
+  return CHAR_RING_CIRCUMFERENCE * (1 - ratio)
+})
+const charsRemaining = computed(() => effectiveMaxLength.value - characterCount.value)
 const missingAltCount = computed(
   () =>
     attachments.value.filter(
@@ -962,7 +968,8 @@ const handlePost = async () => {
 
     // Threads "Add to thread" — each following segment replies to the previous
     let postedCount = 1
-    for (const seg of chain) {
+    for (let segIdx = 0; segIdx < chain.length; segIdx++) {
+      const seg = chain[segIdx]!
       try {
         const next = await statusStore.postStatus(seg.text, {
           visibility: postVisibility,
@@ -974,17 +981,18 @@ const handlePost = async () => {
         emitComposedStatus(lastStatus)
         postedCount += 1
       } catch (e: unknown) {
+        // Keep unposted remaining segments so the user can copy or retry them instead of losing work
+        const remaining = chain.slice(segIdx)
+        content.value = remaining[0]?.text || ''
+        extraSegments.value = remaining.slice(1).map((r) => ({ id: newSegmentId(), text: r.text }))
         toastStore.show({
-          message: `Posted ${postedCount} part${postedCount === 1 ? '' : 's'}, but the next one failed. Check your thread.`,
+          message: `Posted ${postedCount} part${postedCount === 1 ? '' : 's'}, remaining ${remaining.length} kept in composer to retry.`,
           duration: 7000,
         })
         error.value = mapComposeError(e, {
           inReplyToId: lastStatus.id,
           hasMedia: false,
         })
-        // Still close/reset — earlier parts already live
-        clearDraft()
-        resetForm()
         emit('posted', lastStatus)
         return
       }
@@ -1506,15 +1514,27 @@ defineExpose({
               </svg>
             </button>
             <span
-              class="compose-counter compose-counter--inline"
+              class="compose-counter compose-counter--inline compose-counter--ring"
               :class="{
                 'compose-counter--warning': isNearLimit,
                 'compose-counter--error': isOverLimit,
                 'compose-counter--quiet': !isNearLimit && !isOverLimit,
               }"
+              :title="`${characterCount} / ${effectiveMaxLength} characters`"
               aria-hidden="true"
             >
-              {{ characterCount }}/{{ effectiveMaxLength }}
+              <svg class="compose-char-ring" width="20" height="20" viewBox="0 0 20 20">
+                <circle class="compose-char-ring__track" cx="10" cy="10" r="8" />
+                <circle
+                  class="compose-char-ring__fill"
+                  cx="10"
+                  cy="10"
+                  r="8"
+                  :stroke-dasharray="CHAR_RING_CIRCUMFERENCE"
+                  :stroke-dashoffset="charRingOffset"
+                />
+              </svg>
+              <span v-if="charsRemaining <= 20" class="compose-char-ring__num">{{ charsRemaining }}</span>
             </span>
           </div>
 
@@ -1548,7 +1568,9 @@ defineExpose({
                   alt=""
                   class="compose-avatar compose-avatar--sm neo-avatar"
                 />
-                <span class="compose-thread__segment-label">Part {{ segIdx + 2 }}</span>
+                <span class="compose-thread__segment-label">
+                  Part {{ segIdx + 2 }} · {{ maxLength - seg.text.length }}
+                </span>
                 <button
                   type="button"
                   class="compose-thread__remove"
@@ -2384,6 +2406,44 @@ defineExpose({
 .compose-counter--inline {
   margin-left: auto;
   font-size: 0.75rem;
+}
+
+.compose-counter--ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.compose-char-ring {
+  transform: rotate(-90deg);
+  display: block;
+
+  &__track {
+    fill: none;
+    stroke: var(--neo-border-color);
+    stroke-width: 2;
+  }
+
+  &__fill {
+    fill: none;
+    stroke: var(--neo-accent);
+    stroke-width: 2;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.12s ease, stroke 0.15s ease;
+  }
+}
+
+.compose-counter--warning .compose-char-ring__fill {
+  stroke: var(--neo-warning);
+}
+
+.compose-counter--error .compose-char-ring__fill {
+  stroke: var(--neo-danger);
+}
+
+.compose-char-ring__num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
 }
 
 .compose-emoji {

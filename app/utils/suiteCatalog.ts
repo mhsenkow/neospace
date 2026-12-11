@@ -72,7 +72,7 @@ export function suiteGroups(opts?: {
         }),
         mark('neospace', {
           id: 'neospace',
-          label: 'neospace',
+          label: 'LoomSpace',
           blurb: 'people · feed',
           href: SUITE_URLS.neospace,
         }),

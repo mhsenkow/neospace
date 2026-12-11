@@ -4,8 +4,9 @@
  */
 
 import type { PagesFunction } from '@cloudflare/workers-types'
-import { parseRssXml, sanitizeRssFetchUrl } from '../../shared/rssParser'
+import { discoverFeedLinks, parseRssXml, sanitizeRssFetchUrl } from '../../shared/rssParser'
 import { allowRequest, clientIp } from '../utils/rateLimit'
+import { hostAllowed, jsonResponse as json, originAllowed, readBodyCapped } from '../utils/http'
 
 const UA = 'LoomSpace-RSS/1.0 (+https://neospace.ibm.io)'
 const UPSTREAM_TIMEOUT_MS = 8_000
@@ -17,90 +18,8 @@ const STALE_SEC = 1_800
 const RATE_LIMIT = 60
 const RATE_WINDOW_MS = 5 * 60 * 1000
 
-const ALLOWED_ORIGINS = new Set([
-  'https://neospace.ibm.io',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-])
-
-const ALLOWED_HOSTS = new Set([
-  'neospace.ibm.io',
-  'localhost',
-  '127.0.0.1',
-  'neospace-dc4.pages.dev',
-])
-
-function originAllowed(origin: string | null, requestUrl?: string): boolean {
-  if (!origin) return false
-  try {
-    if (requestUrl && origin === new URL(requestUrl).origin) return true
-  } catch {
-    /* fall through */
-  }
-  if (ALLOWED_ORIGINS.has(origin)) return true
-  try {
-    const host = new URL(origin).hostname
-    return host === 'neospace-dc4.pages.dev' || host.endsWith('.neospace-dc4.pages.dev')
-  } catch {
-    return false
-  }
-}
-
-function hostAllowed(hostname: string): boolean {
-  if (ALLOWED_HOSTS.has(hostname)) return true
-  return hostname.endsWith('.neospace-dc4.pages.dev')
-}
-
-const JSON_SECURITY_HEADERS: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-}
-
-function json(
-  data: unknown,
-  status = 200,
-  extraHeaders?: Record<string, string>,
-): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      ...JSON_SECURITY_HEADERS,
-      ...extraHeaders,
-    },
-  })
-}
-
-async function readBodyCapped(
-  res: Response,
-  max: number,
-): Promise<{ ok: true; text: string } | { ok: false; reason: 'too_large' }> {
-  if (!res.body) return { ok: true, text: '' }
-  const reader = res.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > max) {
-      await reader.cancel().catch(() => {})
-      return { ok: false, reason: 'too_large' }
-    }
-    chunks.push(value)
-  }
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const c of chunks) {
-    bytes.set(c, offset)
-    offset += c.byteLength
-  }
-  return { ok: true, text: new TextDecoder().decode(bytes) }
-}
-
-async function fetchFeedXml(startUrl: string): Promise<
-  | { ok: true; xml: string; finalUrl: string }
+async function fetchFeedXml(startUrl: string, allowAutodiscovery = true): Promise<
+  | { ok: true; xml: string; finalUrl: string; discoveredFrom?: string }
   | { ok: false; status: number; error: string }
 > {
   let current = startUrl
@@ -115,7 +34,7 @@ async function fetchFeedXml(startUrl: string): Promise<
         method: 'GET',
         redirect: 'manual',
         headers: {
-          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.8',
+          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.5, */*;q=0.2',
           'User-Agent': UA,
         },
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
@@ -149,6 +68,14 @@ async function fetchFeedXml(startUrl: string): Promise<
     if (!body.ok) {
       return { ok: false, status: 502, error: 'Feed is too large' }
     }
+    const ct = (res.headers.get('Content-Type') || '').toLowerCase()
+    if (allowAutodiscovery && (ct.includes('text/html') || /^\s*<!doctype\s+html/i.test(body.text))) {
+      const discovered = discoverFeedLinks(body.text, safe)
+      if (discovered[0]) {
+        const sub = await fetchFeedXml(discovered[0], false)
+        if (sub.ok) return { ...sub, discoveredFrom: safe }
+      }
+    }
     return { ok: true, xml: body.text, finalUrl: safe }
   }
   return { ok: false, status: 502, error: 'Too many redirects' }
@@ -158,19 +85,22 @@ export const onRequestGet: PagesFunction = async (context) => {
   const request = context.request
   const origin = request.headers.get('Origin')
   const referer = request.headers.get('Referer')
+  const secFetchSite = (request.headers.get('Sec-Fetch-Site') || '').toLowerCase()
 
-  // Browser clients send Origin; allow same-origin Referer for navigation/prefetch
-  let allowed = originAllowed(origin, request.url)
-  if (!allowed && referer) {
+  // Strict origin enforcement: if Origin or Referer is present, it MUST be allowed —
+  // never fall through to Host when an explicit cross-origin header was sent.
+  let allowed = false
+  if (origin) {
+    allowed = originAllowed(origin, request.url)
+  } else if (referer) {
     try {
       const ref = new URL(referer)
-      allowed = hostAllowed(ref.hostname)
+      allowed = hostAllowed(ref.hostname) || ref.origin === new URL(request.url).origin
     } catch {
       allowed = false
     }
-  }
-  // Same-origin relative fetch has no Origin on some browsers — check Host
-  if (!allowed) {
+  } else if (secFetchSite !== 'cross-site') {
+    // Same-origin relative fetch with no Origin/Referer — verify Host is a LoomSpace host
     try {
       allowed = hostAllowed(new URL(request.url).hostname)
     } catch {

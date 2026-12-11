@@ -327,10 +327,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-
 .settings-scheduled {
   margin-top: 1rem;
 }

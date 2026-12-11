@@ -38,7 +38,7 @@ export function emojify(
 ): string {
   if (!text) return ''
   const shouldEscape = opts?.escape !== false
-  let out = shouldEscape ? escapeHtml(text) : text
+  const out = shouldEscape ? escapeHtml(text) : text
   if (!emojis?.length) return out
 
   const reduceMotion = opts?.reduceMotion ?? prefersReducedMotion()

@@ -129,10 +129,6 @@ const discardDraft = (d: ListedDraft) => {
 </template>
 
 <style lang="scss" scoped>
-@use '~/assets/css/settingsPanel' as panel;
-
-@include panel.shared;
-
 .settings-drafts {
   margin-top: 1rem;
 }

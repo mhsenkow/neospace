@@ -553,17 +553,22 @@ export function useEdwardHud(exploreInput: Ref<HTMLInputElement | null>) {
 
   function mountHudTimers() {
     blinkTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       blink.value = reduceMotion.value ? true : !blink.value
     }, 530)
     placeholderTimer = setInterval(() => {
-      if (reduceMotion.value) return
+      if (reduceMotion.value || (typeof document !== 'undefined' && document.hidden)) return
       placeholderIdx.value = (placeholderIdx.value + 1) % EDWARD_EXPLORE_PLACEHOLDERS.length
     }, 4200)
     sessionTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       tickNow.value = Date.now()
     }, 1000)
     window.addEventListener('resize', onViewportResize, { passive: true })
-    quipTimer = setInterval(nextQuip, 9000)
+    quipTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      nextQuip()
+    }, 9000)
     setTimeout(nextQuip, 2200)
     if (edward.touring) tourTimer = setTimeout(tourStep, 2500)
   }

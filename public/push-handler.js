@@ -86,3 +86,26 @@ self.addEventListener('notificationclick', (event) => {
     })(),
   )
 })
+
+// Notify open clients when browser rotates push keys so Mastodon subscription can be refreshed
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        client.postMessage({ type: 'loomspace:push-subscription-changed' })
+      }
+    }),
+  )
+})
+
+// Background Sync: wake open clients to flush queued offline actions
+self.addEventListener('sync', (event) => {
+  if (event.tag !== 'loomspace-offline-queue') return
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        client.postMessage({ type: 'loomspace:flush-offline-queue' })
+      }
+    }),
+  )
+})

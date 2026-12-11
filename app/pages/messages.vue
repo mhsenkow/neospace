@@ -59,13 +59,8 @@ const formatTimeLong = (dateString?: string | null) =>
   dateString ? formatAbsoluteTime(dateString) : ''
 
 /** Honor OS + in-app reduced motion for JS-driven scrolling */
-const scrollBehavior = (): ScrollBehavior => {
-  if (typeof window === 'undefined') return 'auto'
-  const reduce =
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
-    document.documentElement.classList.contains('reduce-motion')
-  return reduce ? 'auto' : 'smooth'
-}
+const reducedMotionRef = usePrefersReducedMotion()
+const scrollBehavior = (): ScrollBehavior => (reducedMotionRef.value ? 'auto' : 'smooth')
 
 const suggestedPeople = computed(() => {
   const chatting = new Set(

@@ -8,98 +8,153 @@ import { activeClient } from '~/composables/useMasto'
 import { useInstancesStore } from '~/stores/instances'
 import { logWarn } from '~/utils/log'
 
+const MAX_CACHE_ENTRIES = 500
 const cache = reactive(new Map<string, mastodon.v1.Relationship>())
 const pending = new Set<string>()
 const settled = reactive(new Set<string>())
 let flushTimer: ReturnType<typeof setTimeout> | null = null
-const queue = new Set<string>()
+const queue = new Map<string, { ownerId: string; accountId: string }>()
+
+function scopeKey(ownerId: string, accountId: string): string {
+  return `${ownerId}|${accountId}`
+}
+
+function setBounded(key: string, rel: mastodon.v1.Relationship) {
+  if (cache.has(key)) cache.delete(key)
+  cache.set(key, rel)
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value
+    if (!oldest) break
+    cache.delete(oldest)
+    settled.delete(oldest)
+  }
+}
+
+export function clearRelationshipCache(ownerId?: string) {
+  if (!ownerId) {
+    cache.clear()
+    settled.clear()
+    pending.clear()
+    queue.clear()
+    return
+  }
+  const prefix = `${ownerId}|`
+  for (const key of [...cache.keys()]) {
+    if (key.startsWith(prefix)) cache.delete(key)
+  }
+  for (const key of [...settled]) {
+    if (key.startsWith(prefix)) settled.delete(key)
+  }
+  for (const key of [...queue.keys()]) {
+    if (key.startsWith(prefix)) queue.delete(key)
+  }
+}
 
 const flush = async () => {
   flushTimer = null
-  const ids = [...queue].filter((id) => id && !pending.has(id) && !settled.has(id))
-  queue.clear()
-  if (!ids.length) return
   const instances = useInstancesStore()
-  if (!instances.hasAuthenticatedInstance) {
-    for (const id of ids) settled.add(id)
+  const activeOwner = instances.activeAccountId || ''
+  const entries = [...queue.entries()].filter(
+    ([key, item]) => item.accountId && item.ownerId === activeOwner && !pending.has(key) && !settled.has(key),
+  )
+  queue.clear()
+  if (!entries.length) return
+  if (!instances.hasAuthenticatedInstance || !activeOwner) {
+    for (const [key] of entries) settled.add(key)
     return
   }
-  for (const id of ids) pending.add(id)
+  for (const [key] of entries) pending.add(key)
   try {
     const client = activeClient()
     // Mastodon caps relationship lookups; chunk to stay polite
-    for (let i = 0; i < ids.length; i += 40) {
-      const chunk = ids.slice(i, i + 40)
-      const rels = await client.v1.accounts.relationships.fetch({ id: chunk })
+    for (let i = 0; i < entries.length; i += 40) {
+      if (instances.activeAccountId !== activeOwner) return
+      const chunk = entries.slice(i, i + 40)
+      const rels = await client.v1.accounts.relationships.fetch({
+        id: chunk.map(([, item]) => item.accountId),
+      })
+      if (instances.activeAccountId !== activeOwner) return
       for (const rel of rels) {
-        cache.set(rel.id, rel)
-        settled.add(rel.id)
+        const key = scopeKey(activeOwner, rel.id)
+        setBounded(key, rel)
+        settled.add(key)
       }
-      for (const id of chunk) {
-        if (!settled.has(id)) settled.add(id)
+      for (const [key] of chunk) {
+        if (!settled.has(key)) settled.add(key)
       }
     }
   } catch (e) {
     logWarn('relationship cache fetch failed', e)
-    for (const id of ids) settled.add(id)
+    for (const [key] of entries) settled.add(key)
   } finally {
-    for (const id of ids) pending.delete(id)
+    for (const [key] of entries) pending.delete(key)
   }
 }
 
 export function useRelationshipCache() {
   const instances = useInstancesStore()
+  const owner = () => instances.activeAccountId || ''
 
   const relationshipOf = (accountId: MaybeRefOrGetter<string | null | undefined>) =>
     computed(() => {
       const id = toValue(accountId)
-      return id ? cache.get(id) || null : null
+      const o = owner()
+      return id && o ? cache.get(scopeKey(o, id)) || null : null
     })
 
   const isSettled = (accountId: MaybeRefOrGetter<string | null | undefined>) =>
     computed(() => {
       const id = toValue(accountId)
-      return !!id && settled.has(id)
+      const o = owner()
+      return !!id && !!o && settled.has(scopeKey(o, id))
     })
 
   const ensure = (accountId: string | null | undefined) => {
-    if (!accountId || settled.has(accountId) || pending.has(accountId) || queue.has(accountId)) return
+    const o = owner()
+    if (!accountId || !o) return
+    const key = scopeKey(o, accountId)
+    if (settled.has(key) || pending.has(key) || queue.has(key)) return
     if (accountId === instances.currentUser?.id) {
-      settled.add(accountId)
+      settled.add(key)
       return
     }
-    queue.add(accountId)
+    queue.set(key, { ownerId: o, accountId })
     if (!flushTimer) flushTimer = setTimeout(() => void flush(), 80)
   }
 
   const follow = async (accountId: string) => {
-    if (!accountId || !instances.hasAuthenticatedInstance) return null
-    const prev = cache.get(accountId)
+    const o = owner()
+    if (!accountId || !o || !instances.hasAuthenticatedInstance) return null
+    const key = scopeKey(o, accountId)
+    const prev = cache.get(key)
+    const wasFollowingOrRequested = !!(prev?.following || prev?.requested)
     const optimistic: mastodon.v1.Relationship = {
       ...(prev || ({ id: accountId } as mastodon.v1.Relationship)),
-      following: !prev?.following && !prev?.requested ? true : !!prev?.following,
-      requested: !prev?.following && !!instances.currentUser ? false : !!prev?.requested,
+      following: !wasFollowingOrRequested,
+      requested: false,
     }
     // Locked accounts usually land as requested — keep optimistic following for open accounts
-    cache.set(accountId, optimistic)
+    setBounded(key, optimistic)
     try {
       const client = activeClient()
-      if (prev?.following || prev?.requested) {
+      if (wasFollowingOrRequested) {
         const updated = await client.v1.accounts.$select(accountId).unfollow()
-        cache.set(accountId, updated)
+        if (owner() === o) setBounded(key, updated)
         return updated
       }
       const updated = await client.v1.accounts.$select(accountId).follow()
-      cache.set(accountId, updated)
+      if (owner() === o) setBounded(key, updated)
       return updated
     } catch (e) {
-      if (prev) cache.set(accountId, prev)
-      else cache.delete(accountId)
+      if (owner() === o) {
+        if (prev) setBounded(key, prev)
+        else cache.delete(key)
+      }
       throw e
     } finally {
-      settled.add(accountId)
+      settled.add(key)
     }
   }
 
-  return { relationshipOf, isSettled, ensure, follow, cache }
+  return { relationshipOf, isSettled, ensure, follow, cache, clear: clearRelationshipCache }
 }

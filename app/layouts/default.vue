@@ -50,7 +50,33 @@ const route = useRoute()
 /** Pages may redirect `/messages` → `/messages/`; normalize before route checks. */
 const path = computed(() => route.path.replace(/\/+$/, '') || '/')
 
+const { activeTarget: hoverProfileTarget } = useProfileHoverCard()
+const { article: readerArticle } = useReaderMode()
+
 const mobileMenuOpen = ref(false)
+const commandPaletteOpen = ref(false)
+const commandPaletteMounted = ref(false)
+
+function openCommandPalette() {
+  commandPaletteMounted.value = true
+  commandPaletteOpen.value = true
+}
+
+useDesktopShortcuts({
+  openCommandPalette,
+  openSettings: () => settingsStore.open(),
+  openCompose: () => openCompose(),
+  navigate: (to) => void router.push(to),
+})
+
+// Keep OS/PWA app icon badge synced with unread notifications + DMs
+watch(
+  () => (notificationsStore.unreadCount || 0) + (conversationsStore.unreadCount || 0),
+  (total) => {
+    void syncAppBadge(total)
+  },
+  { immediate: true },
+)
 
 /** Browser reports no network — one shell notice instead of scattered failure toasts */
 const isOffline = ref(false)
@@ -421,7 +447,14 @@ watch(
     <LazyComposeSheet v-if="mounted.compose" />
     <LazyAlgorithmSheet v-if="mounted.algorithm" />
     <LazyInstanceManager v-if="mounted.accounts" />
-    <AccountSwitcherSheet v-if="instancesStore.hasAuthenticatedInstance" />
+    <LazyAccountSwitcherSheet v-if="instancesStore.hasAuthenticatedInstance" />
+    <LazyCommandPalette
+      v-if="commandPaletteMounted"
+      :open="commandPaletteOpen"
+      @close="commandPaletteOpen = false"
+    />
+    <LazyProfileHoverCard v-if="hoverProfileTarget" />
+    <LazyReaderModeSheet v-if="readerArticle" />
     <LazyFeedbackNotes v-if="mounted.feedback && (isSidebarShell || !isMobileSubview)" />
     <LazySettingsModal v-if="mounted.settings" />
     <!-- Shared bottom-right dock: below modal / drawer z-index; stacks banner + suite -->

@@ -33,6 +33,16 @@ export default defineNuxtConfig({
     },
     build: {
       chunkSizeWarningLimit: 120,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/three')) return 'vendor-three'
+            if (id.includes('node_modules/masto')) return 'vendor-masto'
+            if (id.includes('/components/settings/')) return 'settings-panels'
+            if (id.includes('/components/compose/')) return 'compose-parts'
+          },
+        },
+      },
     },
   },
 
@@ -139,6 +149,26 @@ export default defineNuxtConfig({
             cacheName: 'neo-fonts',
             expiration: { maxEntries: 48, maxAgeSeconds: 60 * 60 * 24 * 365 },
             cacheableResponse: { statuses: [200] },
+          },
+        },
+        {
+          // Remote Fediverse avatars & emojis — stale-while-revalidate with tight cap
+          urlPattern: /^https:\/\/.*\/(?:accounts\/avatars|custom_emojis|cache\/accounts\/avatars)\/.*\.(?:png|jpe?g|webp|gif|avif)/i,
+          handler: 'StaleWhileRevalidate',
+          options: {
+            cacheName: 'loom-avatars',
+            expiration: { maxEntries: 250, maxAgeSeconds: 60 * 60 * 24 * 14 },
+            cacheableResponse: { statuses: [0, 200] },
+          },
+        },
+        {
+          // Remote media thumbnails — cache-first with bounded storage
+          urlPattern: /^https:\/\/.*\/media_attachments\/.*\.(?:png|jpe?g|webp|avif)/i,
+          handler: 'CacheFirst',
+          options: {
+            cacheName: 'loom-media-thumbs',
+            expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 7 },
+            cacheableResponse: { statuses: [0, 200] },
           },
         },
       ],

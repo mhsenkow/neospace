@@ -408,7 +408,13 @@ const replyPlaceholder = computed(() => {
   cursor: pointer;
   touch-action: manipulation;
 
-  &:hover,
+  @media (hover: hover) {
+    &:hover {
+      background: var(--neo-bg-hover);
+      color: var(--neo-text-primary);
+    }
+  }
+
   &:focus-visible {
     background: var(--neo-bg-hover);
     color: var(--neo-text-primary);
@@ -454,10 +460,15 @@ const replyPlaceholder = computed(() => {
   text-align: left;
   cursor: pointer;
 
-  &:hover,
-  &:focus-visible {
-    background: var(--neo-bg-hover);
-  }
+    @media (hover: hover) {
+      &:hover {
+        background: var(--neo-bg-hover);
+      }
+    }
+
+    &:focus-visible {
+      background: var(--neo-bg-hover);
+    }
 
   &--danger {
     color: var(--neo-danger, #e5484d);
