@@ -52,11 +52,8 @@ export default defineNuxtPlugin({
     } catch {
       /* already created (HMR) */
     }
-    try {
-      tt.createPolicy('dompurify', { createHTML: (s: string) => s })
-    } catch {
-      /* already created */
-    }
+    // Do not pre-create `dompurify` — DOMPurify creates that policy itself.
+    // Pre-creating it races and logs Trusted Types errors even with allow-duplicates.
     try {
       tt.createPolicy('loomspace', guardedDefault)
     } catch {
