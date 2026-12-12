@@ -48,10 +48,10 @@ const DEVICES = {
 
 /** Public routes that look good without a signed-in account. */
 const SHOTS = [
-  { file: '01-home.png', path: '/', waitMs: 2500 },
-  { file: '02-explore.png', path: '/explore', waitMs: 2200 },
-  { file: '03-groups.png', path: '/groups', waitMs: 2200 },
-  { file: '04-login.png', path: '/login', waitMs: 1500 },
+  { file: '01-home.png', path: '/', waitMs: 3200 },
+  { file: '02-explore.png', path: '/explore', waitMs: 2500 },
+  { file: '03-groups.png', path: '/groups', waitMs: 2500 },
+  { file: '04-feed.png', path: '/', waitMs: 3200, scrollY: 640 },
   { file: '05-privacy.png', path: '/privacy', waitMs: 1200 },
   { file: '06-algorithms.png', path: '/algorithms/import', waitMs: 1500 },
 ]
@@ -93,6 +93,14 @@ async function captureOne(browser, cfg, shot) {
     await dismissChrome(page)
     await page.waitForTimeout(shot.waitMs)
     await dismissChrome(page)
+    if (shot.scrollY) {
+      await page.evaluate((y) => {
+        const scroller =
+          document.querySelector('.column-scroll, .timeline-scroll, main') || document.scrollingElement
+        if (scroller) scroller.scrollBy({ top: y, behavior: 'instant' })
+      }, shot.scrollY)
+      await page.waitForTimeout(700)
+    }
     const out = path.join(cfg.dir, shot.file)
     await page.screenshot({ path: out, fullPage: false, type: 'png' })
     console.log(`  wrote ${path.relative(ROOT, out)} (${Math.round(fs.statSync(out).size / 1024)} KB)`)

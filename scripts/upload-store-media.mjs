@@ -26,7 +26,7 @@ const SHOT_FILES = [
   '01-home.png',
   '02-explore.png',
   '03-groups.png',
-  '04-login.png',
+  '04-feed.png',
   '05-privacy.png',
   '06-algorithms.png',
 ]
@@ -35,7 +35,7 @@ const MAC_SHOT_FILES = [
   '01-home.png',
   '02-explore.png',
   '03-groups.png',
-  '04-login.png',
+  '04-feed.png',
   '05-privacy.png',
   '06-algorithms.png',
 ]
