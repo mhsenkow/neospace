@@ -46,7 +46,7 @@
     "@capacitor/ios": "^8.5.3",
     "@capacitor/share": "^8.0.3",
     "@capacitor/status-bar": "^8.0.4",
-    "@pinia/nuxt": "^0.11.3",
+    "@pinia/nuxt": "^1.0.3",
     "dompurify": "^3.4.16",
     "masto": "^7.12.0",
     "nuxt": "^4.5.2",
