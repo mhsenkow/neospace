@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseComposeHandoffQuery } from '../app/utils/composeHandoffQuery'
 import { resolveUniversalLinkPath } from '../app/utils/nativeCapabilities'
-import { computeWindowRange } from '../app/composables/useFeedWindow'
+import { ref, nextTick } from 'vue'
+import { computeWindowRange, useFeedWindow } from '../app/composables/useFeedWindow'
 import { hydrateAccountsById } from '../app/utils/statusHydrateAccounts'
 import { firstSettingsTarget } from '../app/data/settingsMetadata'
 const root = join(__dirname, '..')
@@ -29,6 +30,31 @@ describe('Pass 3 Wave I', () => {
     const measured = computeWindowRange(200, 1000, 800, 200, 4, 60, 320)
     expect(measured.topSpacerPx).not.toBe(fixed.topSpacerPx)
     expect(measured.bottomSpacerPx).not.toBe(fixed.bottomSpacerPx)
+  })
+
+  it('reportItemHeight does not sync-mutate during render (avoids profile freeze loop)', async () => {
+    const items = ref(Array.from({ length: 80 }, (_, i) => ({ id: String(i) })))
+    const { reportItemHeight, measuredAverageHeight } = useFeedWindow(items, {
+      threshold: 48,
+      estimatedHeight: 260,
+    })
+    expect(measuredAverageHeight.value).toBe(0)
+    // Simulate many :ref callbacks in one patch — must not commit immediately.
+    for (let i = 0; i < 20; i++) reportItemHeight(280)
+    expect(measuredAverageHeight.value).toBe(0)
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
+      else queueMicrotask(() => resolve())
+    })
+    await nextTick()
+    expect(measuredAverageHeight.value).toBe(280)
+    // Same-height spam after settle should not thrash the average.
+    for (let i = 0; i < 20; i++) reportItemHeight(282)
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
+      else queueMicrotask(() => resolve())
+    })
+    expect(measuredAverageHeight.value).toBe(280)
   })
 
   it('hydrateAccountsById batches fetches', async () => {

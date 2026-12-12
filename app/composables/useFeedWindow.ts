@@ -48,6 +48,11 @@ export function computeWindowRange(
   }
 }
 
+function average(samples: number[]): number {
+  if (samples.length < 2) return 0
+  return Math.round(samples.reduce((a, b) => a + b, 0) / samples.length)
+}
+
 export function useFeedWindow<T>(
   items: Ref<readonly T[]>,
   options: FeedWindowOptions = {},
@@ -58,7 +63,11 @@ export function useFeedWindow<T>(
 
   const scrollTop = ref(0)
   const viewportHeight = ref(900)
-  const heightSamples = ref<number[]>([])
+  /** Plain buffer — never mutate reactive state from ref callbacks during patch. */
+  const heightSamples: number[] = []
+  const measuredAverageHeight = ref(0)
+  let pendingSamples: number[] = []
+  let flushScheduled = false
 
   const onContainerScroll = (el: HTMLElement | null) => {
     if (!el) return
@@ -66,16 +75,34 @@ export function useFeedWindow<T>(
     viewportHeight.value = el.clientHeight || 900
   }
 
-  const reportItemHeight = (px: number) => {
-    if (!Number.isFinite(px) || px < 72 || px > 2400) return
-    heightSamples.value = [...heightSamples.value, Math.round(px)].slice(-32)
+  const flushHeightSamples = () => {
+    flushScheduled = false
+    if (!pendingSamples.length) return
+    for (const sample of pendingSamples) {
+      heightSamples.push(sample)
+      if (heightSamples.length > 32) heightSamples.shift()
+    }
+    pendingSamples = []
+    const next = average(heightSamples)
+    // Ignore tiny jitter so measuring during render cannot loop forever.
+    if (next > 0 && Math.abs(next - measuredAverageHeight.value) >= 8) {
+      measuredAverageHeight.value = next
+    } else if (next > 0 && measuredAverageHeight.value === 0) {
+      measuredAverageHeight.value = next
+    }
   }
 
-  const measuredAverageHeight = computed(() => {
-    const s = heightSamples.value
-    if (s.length < 2) return 0
-    return Math.round(s.reduce((a, b) => a + b, 0) / s.length)
-  })
+  const reportItemHeight = (px: number) => {
+    if (!Number.isFinite(px) || px < 72 || px > 2400) return
+    pendingSamples.push(Math.round(px))
+    if (flushScheduled) return
+    flushScheduled = true
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(flushHeightSamples)
+    } else {
+      queueMicrotask(flushHeightSamples)
+    }
+  }
 
   const range = computed(() =>
     computeWindowRange(
