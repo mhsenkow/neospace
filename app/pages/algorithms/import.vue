@@ -64,6 +64,9 @@ const error = computed(() => {
   if (!d.ok && d.reason === 'version') {
     return 'This link was made with a newer LoomSpace — refresh to update.'
   }
+  if (!d.ok && d.reason === 'parse') {
+    return 'The recipe in this link isn’t valid JSON — ask the curator for a fresh share link.'
+  }
   if (!d.ok) return 'This share link is invalid or corrupted.'
   return null
 })

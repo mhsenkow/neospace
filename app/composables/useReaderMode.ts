@@ -1,7 +1,11 @@
 /**
- * Distraction-Free Reader Mode state for long posts (>600 chars) & RSS articles (X Article pattern).
+ * Distraction-Free Reader Mode state for long posts & RSS articles (X Article pattern).
+ * Threshold for offering Reader from share menus / inline CTAs: {@link READER_PLAIN_TEXT_THRESHOLD}.
  */
 import { ref } from 'vue'
+
+/** Plain-text length above which Reader view is offered on Mastodon posts. */
+export const READER_PLAIN_TEXT_THRESHOLD = 480
 
 export interface ReaderArticle {
   title?: string
@@ -40,6 +44,7 @@ export function useReaderMode() {
 
   function closeReader() {
     article.value = null
+    fontScale.value = 1
   }
 
   function stepFontScale(delta: number) {

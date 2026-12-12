@@ -17,20 +17,35 @@ let closeTimer: ReturnType<typeof setTimeout> | null = null
 export function useProfileHoverCard() {
   function scheduleOpen(account: mastodon.v1.Account, el: HTMLElement | null, delayMs = 350) {
     if (typeof window === 'undefined' || !el) return
-    if (!window.matchMedia?.('(hover: hover)').matches) return
+    // Pointer hover cards need hover media; keyboard focusin always allowed
+    const fromKeyboard = delayMs === 0
+    if (!fromKeyboard && !window.matchMedia?.('(hover: hover)').matches) return
     if (closeTimer) {
       clearTimeout(closeTimer)
       closeTimer = null
     }
     if (openTimer) clearTimeout(openTimer)
-    openTimer = setTimeout(() => {
+    const open = () => {
       openTimer = null
       const r = el.getBoundingClientRect()
       activeTarget.value = {
         account,
         anchorRect: { left: r.left, top: r.top, bottom: r.bottom, width: r.width },
       }
-    }, delayMs)
+    }
+    if (fromKeyboard) {
+      open()
+      return
+    }
+    openTimer = setTimeout(open, delayMs)
+  }
+
+  function onAuthorFocus(account: mastodon.v1.Account, el: HTMLElement | null) {
+    scheduleOpen(account, el, 0)
+  }
+
+  function onAuthorBlur() {
+    scheduleClose(120)
   }
 
   function cancelClose() {
@@ -66,5 +81,7 @@ export function useProfileHoverCard() {
     scheduleClose,
     cancelClose,
     closeNow,
+    onAuthorFocus,
+    onAuthorBlur,
   }
 }

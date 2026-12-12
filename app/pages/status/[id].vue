@@ -1631,6 +1631,7 @@ useHead({
           :thread-connect="ancestorConnect(idx)"
           class="thread-post thread-post--ancestor"
           @replied="onReplyPosted"
+          @deleted="onPostDeleted"
         />
 
         <div
@@ -1648,6 +1649,7 @@ useHead({
             :thread-connect="focusConnect"
             class="thread-post thread-post--focus"
             @replied="onReplyPosted"
+            @deleted="onPostDeleted"
           />
           <div v-if="focusStatus" class="thread-meta-links">
             <button
@@ -1753,6 +1755,7 @@ useHead({
             :class="{ 'thread-post--nested': node.depth > 0 }"
             :style="{ '--thread-depth': String(node.depth) }"
             @replied="onReplyPosted"
+            @deleted="onPostDeleted"
           />
           <NuxtLink
             v-if="node.hiddenReplies"

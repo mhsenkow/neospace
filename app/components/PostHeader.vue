@@ -21,8 +21,12 @@ const emit = defineEmits<{
   topicClick: [tag: string]
 }>()
 
-const { scheduleOpen: scheduleProfileHover, scheduleClose: scheduleProfileHoverClose } =
-  useProfileHoverCard()
+const {
+  scheduleOpen: scheduleProfileHover,
+  scheduleClose: scheduleProfileHoverClose,
+  onAuthorFocus,
+  onAuthorBlur,
+} = useProfileHoverCard()
 </script>
 
 <template>
@@ -34,6 +38,8 @@ const { scheduleOpen: scheduleProfileHover, scheduleClose: scheduleProfileHoverC
       class="status-author"
       @pointerenter="scheduleProfileHover(account, $event.currentTarget as HTMLElement)"
       @pointerleave="scheduleProfileHoverClose()"
+      @focus="onAuthorFocus(account, $event.currentTarget as HTMLElement)"
+      @blur="onAuthorBlur()"
       @click.stop="emit('profileClick', account.acct, $event)"
     >
       <span class="status-display-name" v-html="safeDisplayName" />

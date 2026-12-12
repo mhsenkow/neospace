@@ -128,6 +128,13 @@ function tagNotification(
 }
 
 const NOTIFICATION_PAGE = 30
+/** Keep loaded rows bounded during long scroll sessions (feeds use the same cap). */
+export const MAX_LOADED_NOTIFICATIONS = 400
+
+function trimLoadedNotifications(list: ExtendedNotification[]): ExtendedNotification[] {
+  if (list.length <= MAX_LOADED_NOTIFICATIONS) return list
+  return list.slice(0, MAX_LOADED_NOTIFICATIONS)
+}
 
 type LoadedNotificationPage = {
   items: GroupedNotificationRow[]
@@ -611,7 +618,7 @@ export const useNotificationsStore = defineStore('notifications', {
         this.failedHosts = failed
         this.moreByInstance = nextMore
         merged.sort(byNewest)
-        this.notifications = merged
+        this.notifications = trimLoadedNotifications(merged)
         this.cursors = nextCursors
         this.hasMore = anyHasNext
         this.reconcileUnreadWithList()
@@ -706,7 +713,9 @@ export const useNotificationsStore = defineStore('notifications', {
 
         if (fresh.length) {
           // Accounts page independently — re-sort so 'all'/'newest' stays chronological
-          this.notifications = [...this.notifications, ...fresh].sort(byNewest)
+          this.notifications = trimLoadedNotifications(
+            [...this.notifications, ...fresh].sort(byNewest),
+          )
           this.reconcileUnreadWithList()
         }
         this.cursors = nextCursors

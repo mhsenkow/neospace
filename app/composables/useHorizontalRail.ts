@@ -35,8 +35,19 @@ export function useHorizontalRail(elRef: Ref<HTMLElement | null>) {
   let mo: MutationObserver | null = null
   let attached: HTMLElement | null = null
 
+  const onKeydown = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') {
+      scrollBy(-240)
+      e.preventDefault()
+    } else if (e.key === 'ArrowRight') {
+      scrollBy(240)
+      e.preventDefault()
+    }
+  }
+
   const detach = () => {
     attached?.removeEventListener('scroll', update)
+    attached?.removeEventListener('keydown', onKeydown)
     ro?.disconnect()
     ro = null
     mo?.disconnect()
@@ -52,7 +63,9 @@ export function useHorizontalRail(elRef: Ref<HTMLElement | null>) {
       detach()
       if (el) {
         attached = el
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0')
         el.addEventListener('scroll', update, { passive: true })
+        el.addEventListener('keydown', onKeydown)
         ro = new ResizeObserver(update)
         ro.observe(el)
         // Items added or removed change scrollWidth without resizing the rail itself

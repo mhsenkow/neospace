@@ -27,7 +27,7 @@ import DesktopSidebar from '~/components/shell/DesktopSidebar.vue'
 import MobileHeader from '~/components/shell/MobileHeader.vue'
 import MobileDrawer from '~/components/shell/MobileDrawer.vue'
 import MobileTabBar from '~/components/shell/MobileTabBar.vue'
-import { useBoardNav, useNavChromeHidden } from '~/composables/useBoardNav'
+import { useBoardNav, useKeyboardShortcutsHelp, useNavChromeHidden } from '~/composables/useBoardNav'
 
 const LazyEdwardMode = defineAsyncComponent({
   loader: () => import('~/components/edward/EdwardMode.vue'),
@@ -56,6 +56,11 @@ const { article: readerArticle } = useReaderMode()
 const mobileMenuOpen = ref(false)
 const commandPaletteOpen = ref(false)
 const commandPaletteMounted = ref(false)
+const { shortcutsOpen } = useKeyboardShortcutsHelp()
+const shortcutsMounted = ref(false)
+watch(shortcutsOpen, (open) => {
+  if (open) shortcutsMounted.value = true
+})
 
 function openCommandPalette() {
   commandPaletteMounted.value = true
@@ -454,6 +459,7 @@ watch(
       :open="commandPaletteOpen"
       @close="commandPaletteOpen = false"
     />
+    <LazyKeyboardShortcutsSheet v-if="shortcutsMounted" />
     <LazyProfileHoverCard v-if="hoverProfileTarget" />
     <LazyReaderModeSheet v-if="readerArticle" />
     <LazyFeedbackNotes v-if="mounted.feedback && (isSidebarShell || !isMobileSubview)" />

@@ -14,28 +14,31 @@ export interface ThreadBundleAnnotation {
   hiddenTailCount?: number
 }
 
+const VISIBLE_CHAIN_CAP = 3
+
+function statusTarget(s: mastodon.v1.Status) {
+  return s.reblog || s
+}
+
+function areConnected(a: mastodon.v1.Status, b: mastodon.v1.Status): boolean {
+  return (
+    !!a.account?.id &&
+    a.account.id === b.account?.id &&
+    (b.inReplyToId === a.id || a.inReplyToId === b.id)
+  )
+}
+
 export function annotateSelfThreadBundles(
   statuses: readonly mastodon.v1.Status[],
 ): Map<string, ThreadBundleAnnotation> {
   const out = new Map<string, ThreadBundleAnnotation>()
   if (statuses.length < 2) return out
 
-  const byId = new Map<string, number>()
-  statuses.forEach((s, i) => {
-    const target = s.reblog || s
-    byId.set(target.id, i)
-  })
-
+  // Mark pairwise connectors
   for (let i = 0; i < statuses.length - 1; i++) {
-    const curr = statuses[i]!.reblog || statuses[i]!
-    const next = statuses[i + 1]!.reblog || statuses[i + 1]!
-    if (!curr.account?.id || curr.account.id !== next.account?.id) continue
-
-    // Either chronological (next replies to curr) or reverse-chron (curr replies to next)
-    const connected =
-      next.inReplyToId === curr.id ||
-      curr.inReplyToId === next.id
-    if (!connected) continue
+    const curr = statusTarget(statuses[i]!)
+    const next = statusTarget(statuses[i + 1]!)
+    if (!areConnected(curr, next)) continue
 
     const prevCurr = out.get(curr.id)?.connector
     out.set(curr.id, {
@@ -45,6 +48,29 @@ export function annotateSelfThreadBundles(
     out.set(next.id, {
       connector: prevNext === 'bottom' || prevNext === 'both' ? 'both' : 'top',
     })
+  }
+
+  // Walk contiguous self-reply runs; put hiddenTailCount on the last visible card
+  // when the chain is longer than VISIBLE_CHAIN_CAP (N = replies beyond the visible tip).
+  let runStart = 0
+  while (runStart < statuses.length) {
+    let runEnd = runStart
+    while (
+      runEnd + 1 < statuses.length &&
+      areConnected(statusTarget(statuses[runEnd]!), statusTarget(statuses[runEnd + 1]!))
+    ) {
+      runEnd++
+    }
+    const runLen = runEnd - runStart + 1
+    if (runLen > VISIBLE_CHAIN_CAP) {
+      const tail = statusTarget(statuses[runEnd]!)
+      const prev = out.get(tail.id) || { connector: undefined as ThreadSpineConnector }
+      out.set(tail.id, {
+        ...prev,
+        hiddenTailCount: runLen - VISIBLE_CHAIN_CAP,
+      })
+    }
+    runStart = runEnd + 1
   }
 
   return out

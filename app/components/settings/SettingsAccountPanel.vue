@@ -11,7 +11,14 @@ import { sanitizeReturnTo } from '~/utils/oauthPkce'
 import type { SettingsTopic } from '~/utils/serverCapabilities'
 import { useColumnsStore } from '~/stores/columns'
 import { useAlgorithmsStore } from '~/stores/algorithms'
-import { buildWorkspaceBackup, parseWorkspaceBackup } from '~/utils/workspaceBackup'
+import { useBookmarkFoldersStore } from '~/stores/bookmarkFolders'
+import {
+  applyWorkspaceBackup,
+  buildWorkspaceBackup,
+  normalizeAlgorithmsBackup,
+  normalizeColumnsBackup,
+  parseWorkspaceBackup,
+} from '~/utils/workspaceBackup'
 import { buildOpml } from '~/utils/opml'
 
 const settingsStore = useSettingsStore()
@@ -131,10 +138,12 @@ function triggerDownload(filename: string, contents: string, mime: string) {
 }
 
 function exportWorkspaceBackup() {
+  const accountKey =
+    instancesStore.activeAccountId || instancesStore.primaryAccount?.id || 'guest'
   const backup = buildWorkspaceBackup({
-    appearance: settingsStore.localPreferences,
-    columns: columnsStore.columns,
-    algorithms: algorithmsStore.recipes,
+    appearance: settingsStore.localPreferences as unknown as Record<string, unknown>,
+    columns: normalizeColumnsBackup(columnsStore.columns, accountKey),
+    algorithms: normalizeAlgorithmsBackup(algorithmsStore.customRecipes),
   })
   triggerDownload(
     `loomspace-workspace-${new Date().toISOString().slice(0, 10)}.json`,
@@ -152,10 +161,22 @@ async function importWorkspaceBackup(event: Event) {
     if (file.size > 2 * 1024 * 1024) throw new Error('Backup file exceeds 2 MB limit')
     const parsed = parseWorkspaceBackup(await file.text())
     if (!parsed) throw new Error('Invalid LoomSpace workspace backup')
+    const { restored } = applyWorkspaceBackup(parsed)
     if (parsed.appearance) {
       settingsStore.importAppearanceJson(JSON.stringify(parsed.appearance))
     }
-    toastStore.show({ message: 'Workspace backup restored', duration: 2800 })
+    settingsStore.loadLocalPreferences()
+    columnsStore.initialize()
+    // Force algorithms rehydrate from localStorage
+    ;(algorithmsStore as { hydrated?: boolean }).hydrated = false
+    algorithmsStore.hydrate()
+    useBookmarkFoldersStore().reloadFromStorage()
+    toastStore.show({
+      message: restored.length
+        ? `Workspace restored (${restored.join(', ')})`
+        : 'Workspace backup restored',
+      duration: 3200,
+    })
   } catch (e) {
     toastStore.show({
       message: e instanceof Error ? e.message : 'Could not import workspace backup',

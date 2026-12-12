@@ -322,6 +322,15 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     return 'You’re all caught up'
   })
 
+  /** Liked / saved / algorithm columns have no catch-up sources — set expectations. */
+  const noLiveUpdatesCopy = computed(() => {
+    const ft = column.value.feedType
+    if (ft === 'favourites' || ft === 'bookmarks' || ft === 'algorithm') {
+      return 'No live updates — pull to refresh when you want the latest.'
+    }
+    return null
+  })
+
   const statusHasTag = (status: mastodon.v1.Status, tag: string) => {
     const needle = tag.toLowerCase()
     if ((status.tags || []).some((t) => t.name.toLowerCase() === needle)) return true
@@ -1419,6 +1428,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     lastLoadAddedNothing,
     sparsePauseCopy,
     endOfFeedCopy,
+    noLiveUpdatesCopy,
     timelineGap,
     recoverTimelineGap,
     jumpToNew,

@@ -40,6 +40,8 @@ import {
   signalsToJsonSummary,
   type AccountSignals,
 } from '~/utils/signalInspector'
+import { useFeedWindow } from '~/composables/useFeedWindow'
+import { getMainScroller } from '~/utils/pageScroll'
 
 const profileStore = useProfileStore()
 const instancesStore = useInstancesStore()
@@ -489,6 +491,23 @@ const visibleStatuses = computed(() => {
   })
 })
 
+const {
+  range: profileFeedRange,
+  visibleItems: windowedProfileStatuses,
+  onContainerScroll: onProfileFeedScroll,
+} = useFeedWindow(visibleStatuses, {
+  threshold: 50,
+  overscan: 8,
+  estimatedHeight: 260,
+})
+
+let profileScrollRoot: HTMLElement | null = null
+const syncProfileFeedScroll = () => {
+  const el = getMainScroller()
+  profileScrollRoot = el instanceof HTMLElement ? el : null
+  onProfileFeedScroll(profileScrollRoot)
+}
+
 type StatusFetchOpts = { excludeReplies?: boolean; onlyMedia?: boolean; excludeReblogs?: boolean }
 
 function optsForTab(tab: typeof profileTab.value): StatusFetchOpts {
@@ -684,6 +703,8 @@ onMounted(async () => {
     const { linked: _linked, ...rest } = route.query
     router.replace({ query: rest })
   }
+  syncProfileFeedScroll()
+  profileScrollRoot?.addEventListener('scroll', syncProfileFeedScroll, { passive: true })
 })
 
 // `account` switches the read override (set by the watcher above) — reload with it, or the
@@ -702,6 +723,7 @@ watch(
 
 // Cleanup
 onUnmounted(() => {
+  profileScrollRoot?.removeEventListener('scroll', syncProfileFeedScroll)
   profileRace.abort()
   statusesRace.abort()
   onProfileUnmountCleanup()
@@ -1447,7 +1469,7 @@ useHead({
 
         <template v-else>
           <button
-            v-if="profileStore.isOwnProfile && profileTab === 'posts'"
+            v-if="profileStore.isOwnProfile && (profileTab === 'posts' || profileTab === 'replies' || profileTab === 'media')"
             type="button"
             class="profile-compose"
             @click="openCompose"
@@ -1497,10 +1519,20 @@ useHead({
             </div>
 
             <div v-else-if="visibleStatuses.length" class="profile-posts">
+              <div
+                v-if="profileFeedRange.topSpacerPx > 0"
+                aria-hidden="true"
+                :style="{ height: `${profileFeedRange.topSpacerPx}px` }"
+              />
               <RealPostCard
-                v-for="status in visibleStatuses"
-                :key="status.id"
-                :status="status"
+                v-for="entry in windowedProfileStatuses"
+                :key="entry.item.id"
+                :status="entry.item"
+              />
+              <div
+                v-if="profileFeedRange.bottomSpacerPx > 0"
+                aria-hidden="true"
+                :style="{ height: `${profileFeedRange.bottomSpacerPx}px` }"
               />
             </div>
 

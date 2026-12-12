@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { nextRovingIndex } from '~/utils/rovingTablist'
 import { matchDesktopShortcut } from '~/composables/useDesktopShortcuts'
 
@@ -19,5 +21,17 @@ describe('Subject 14 & 19: APG Roving Tabindex & Desktop Cmd Shortcuts', () => {
     expect(matchDesktopShortcut({ ...base, key: 'n' })).toEqual({ action: 'compose' })
     expect(matchDesktopShortcut({ ...base, key: '3' })).toEqual({ action: 'navigate', path: '/messages' })
     expect(matchDesktopShortcut({ ...base, metaKey: false, key: 'k' })).toBeNull()
+  })
+
+  it('Command Palette uses listbox activedescendant', () => {
+    const src = readFileSync(join(__dirname, '../app/components/CommandPalette.vue'), 'utf8')
+    expect(src).toMatch(/role="listbox"/)
+    expect(src).toMatch(/aria-activedescendant/)
+  })
+
+  it('PostMedia carousel handles Home/End keys', () => {
+    const src = readFileSync(join(__dirname, '../app/components/post/PostMedia.vue'), 'utf8')
+    expect(src).toMatch(/e\.key === 'Home'/)
+    expect(src).toMatch(/e\.key === 'End'/)
   })
 })

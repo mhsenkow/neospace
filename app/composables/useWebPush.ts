@@ -8,6 +8,7 @@ import { isNativeShell } from '~/utils/nativeShell'
 
 const STORAGE_KEY_LEGACY = 'neo-web-push-enabled'
 const STORAGE_KEY_V2 = 'neo-web-push-accounts-v2'
+const STORAGE_KEY_ALERTS = 'neo-web-push-alerts-v1'
 
 export interface PushAlertPrefs {
   mention: boolean
@@ -41,6 +42,48 @@ function readAccountMap(): Record<string, boolean> {
     /* ignore */
   }
   return {}
+}
+
+export function readWebPushAccountMap(): Record<string, boolean> {
+  return readAccountMap()
+}
+
+export function wasWebPushEnabledForAccount(accountId: string | null | undefined): boolean {
+  if (!accountId) return false
+  return Boolean(readAccountMap()[accountId])
+}
+
+function readAlertPrefsMap(): Record<string, PushAlertPrefs> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_ALERTS)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, PushAlertPrefs>
+  } catch {
+    /* ignore */
+  }
+  return {}
+}
+
+function writeAlertPrefsMap(map: Record<string, PushAlertPrefs>) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(map))
+  } catch {
+    /* ignore */
+  }
+}
+
+function readAlertPrefsForAccount(accountId: string): PushAlertPrefs {
+  const stored = readAlertPrefsMap()[accountId]
+  return { ...DEFAULT_PUSH_ALERTS, ...stored }
+}
+
+function writeAlertPrefsForAccount(accountId: string, prefs: PushAlertPrefs) {
+  const map = readAlertPrefsMap()
+  map[accountId] = prefs
+  writeAlertPrefsMap(map)
 }
 
 function writeAccountMap(map: Record<string, boolean>) {
@@ -78,6 +121,16 @@ export function useWebPush() {
   const enabled = useState('neo-web-push-enabled', () => false)
   const busy = useState('neo-web-push-busy', () => false)
   const error = useState<string | null>('neo-web-push-error', () => null)
+  const alertPrefs = useState<PushAlertPrefs>('neo-web-push-alert-prefs', () => ({
+    ...DEFAULT_PUSH_ALERTS,
+  }))
+
+  const loadAlertPrefs = () => {
+    const accountId = instances.activeAccountId
+    alertPrefs.value = accountId
+      ? readAlertPrefsForAccount(accountId)
+      : { ...DEFAULT_PUSH_ALERTS }
+  }
 
   const refreshSupport = () => {
     if (!import.meta.client) return
@@ -102,6 +155,7 @@ export function useWebPush() {
       return
     }
     enabled.value = storedEnabled
+    loadAlertPrefs()
     // Reconcile against the actual PushManager subscription asynchronously
     navigator.serviceWorker.ready
       .then((reg) => reg.pushManager.getSubscription())
@@ -182,6 +236,9 @@ export function useWebPush() {
         policy: 'all',
       })
       enabled.value = true
+      const mergedAlerts = { ...DEFAULT_PUSH_ALERTS, ...alerts }
+      alertPrefs.value = mergedAlerts
+      writeAlertPrefsForAccount(accountId, mergedAlerts)
       const map = readAccountMap()
       map[accountId] = true
       writeAccountMap(map)
@@ -227,10 +284,31 @@ export function useWebPush() {
     }
   }
 
+  const updateAlertPrefs = async (patch: Partial<PushAlertPrefs>): Promise<boolean> => {
+    const accountId = instances.activeAccountId
+    if (!accountId) return false
+    const next = { ...alertPrefs.value, ...patch }
+    alertPrefs.value = next
+    writeAlertPrefsForAccount(accountId, next)
+    if (!enabled.value) return true
+    return enable(next)
+  }
+
   if (import.meta.client) {
     refreshSupport()
     watch(() => instances.activeAccountId, () => refreshSupport())
   }
 
-  return { supported, enabled, busy, error, enable, disable, refreshSupport }
+  return {
+    supported,
+    enabled,
+    busy,
+    error,
+    alertPrefs,
+    enable,
+    disable,
+    refreshSupport,
+    updateAlertPrefs,
+    loadAlertPrefs,
+  }
 }

@@ -908,6 +908,17 @@ onUnmounted(() => {
             </div>
           </section>
           <p v-else-if="discovery.loading.value.has('posts')" class="explore-hint">Loading…</p>
+          <div v-else class="explore-empty">
+            <p>No trending posts on {{ discovery.sourceHost.value || 'this server' }} right now.</p>
+            <div class="explore-empty__actions">
+              <button type="button" class="neo-btn neo-btn--ghost" @click="applyQuery('#introduction', 'posts')">
+                Browse #introduction
+              </button>
+              <button type="button" class="neo-btn neo-btn--primary" @click="setTab('tags')">
+                Explore tags
+              </button>
+            </div>
+          </div>
         </template>
 
         <!-- Tags -->
@@ -1065,7 +1076,14 @@ onUnmounted(() => {
               </div>
             </template>
             <template v-else>
-              <p class="explore-hint">Couldn’t reach {{ liveServer.host }} — check the spelling, or it may not be a Mastodon-compatible server.</p>
+              <p class="explore-hint">
+                <template v-if="liveServer.probeFailure === 'unknown_host'">
+                  No server found at {{ liveServer.host }} — check the hostname spelling.
+                </template>
+                <template v-else>
+                  Couldn’t reach {{ liveServer.host }} — it may be down or not Mastodon-compatible.
+                </template>
+              </p>
               <div v-if="twinSuggestion" class="explore-live-server__twin">
                 <p class="explore-hint">
                   Did you mean
@@ -1194,15 +1212,14 @@ onUnmounted(() => {
           v-if="searchHasMore && tab !== 'all' && tab !== 'servers'"
           ref="loadMoreSentinel"
           class="explore-loadmore"
-          role="status"
-          aria-live="polite"
-          :aria-busy="loadMoreBusy"
         >
-          <template v-if="loadMoreError">
-            Couldn’t load more ·
-            <button type="button" class="explore-text-link" @click="retryLoadMore">Retry</button>
-          </template>
-          <template v-else>{{ loadMoreBusy ? 'Loading more…' : 'Scroll for more' }}</template>
+          <p v-if="loadMoreError" role="alert" class="explore-loadmore__error">
+            Couldn’t load more.
+            <button type="button" class="neo-btn neo-btn--ghost neo-btn--sm" @click="retryLoadMore">Retry</button>
+          </p>
+          <p v-else role="status" aria-live="polite" :aria-busy="loadMoreBusy">
+            {{ loadMoreBusy ? 'Loading more…' : 'Scroll for more' }}
+          </p>
         </div>
       </template>
 
@@ -1412,6 +1429,16 @@ onUnmounted(() => {
   text-align: center;
   font-size: 0.8125rem;
   color: var(--neo-text-muted);
+}
+
+.explore-loadmore__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--neo-danger);
 }
 
 .explore-discover {

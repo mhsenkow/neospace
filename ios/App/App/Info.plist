@@ -38,6 +38,7 @@
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LoomSpace records voice notes you attach to posts and messages.</string>
+	<!-- Photo library only — compose picks existing media; no NSCameraUsageDescription until live capture ships. -->
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>LoomSpace lets you attach photos and videos from your library to posts and messages.</string>
 	<key>LSRequiresIPhoneOS</key>

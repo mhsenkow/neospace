@@ -28,14 +28,45 @@ const emit = defineEmits<{
   reveal: []
 }>()
 
+const GRID_VISIBLE = 4
+
+const visibleItems = computed(() => {
+  if (props.plain || props.carousel) return props.items
+  return props.items.slice(0, GRID_VISIBLE)
+})
+
+const overflowCount = computed(() => {
+  if (props.plain || props.carousel) return 0
+  return Math.max(0, props.items.length - GRID_VISIBLE)
+})
+
+const carouselLive = ref('')
+
 const onCarouselKeydown = (e: KeyboardEvent) => {
   if (!props.carousel) return
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
   const track = e.currentTarget as HTMLElement | null
   if (!track) return
+  if (e.key === 'Home') {
+    e.preventDefault()
+    track.scrollTo({ left: 0, behavior: 'smooth' })
+    carouselLive.value = `Media 1 of ${props.items.length}`
+    return
+  }
+  if (e.key === 'End') {
+    e.preventDefault()
+    track.scrollTo({ left: track.scrollWidth, behavior: 'smooth' })
+    carouselLive.value = `Media ${props.items.length} of ${props.items.length}`
+    return
+  }
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
   e.preventDefault()
   const delta = e.key === 'ArrowRight' ? Math.round(track.clientWidth * 0.85) : -Math.round(track.clientWidth * 0.85)
   track.scrollBy({ left: delta, behavior: 'smooth' })
+  const approx = Math.min(
+    props.items.length,
+    Math.max(1, Math.round(track.scrollLeft / Math.max(1, track.clientWidth * 0.82)) + 1),
+  )
+  carouselLive.value = `Media ${approx} of ${props.items.length}`
 }
 
 type MediaSize = { width?: number | null; height?: number | null; duration?: number | null }
@@ -61,6 +92,11 @@ const mediaImageStyle = (media: mastodon.v1.MediaAttachment, includeAspect: bool
   }
 }
 
+const onImageLoad = (e: Event) => {
+  const img = e.currentTarget as HTMLImageElement | null
+  img?.classList.add('is-loaded')
+}
+
 const mediaDurationLabel = (media: mastodon.v1.MediaAttachment): string | null => {
   const meta = media.meta as { original?: MediaSize; length?: string | null } | null | undefined
   const sec = meta?.original?.duration
@@ -76,6 +112,11 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
   const firstHash = items.find((m) => m.blurhash)?.blurhash
   const grad = blurhashGradient(firstHash)
   return grad ? { backgroundImage: grad } : undefined
+}
+
+const openOverflow = () => {
+  const firstHidden = props.items[GRID_VISIBLE]
+  if (firstHidden) emit('open', firstHidden)
 }
 </script>
 
@@ -97,6 +138,7 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
             :style="mediaImageStyle(media, true)"
             loading="lazy"
             decoding="async"
+            @load="onImageLoad"
           />
           <span
             v-if="media.description?.trim()"
@@ -116,13 +158,14 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
           :autoplay-gifs="autoplayGifs"
           :duration-label="mediaDurationLabel(media)"
           class="status-media-video"
+          @open="emit('open', $event)"
         />
         <audio
           v-else-if="media.type === 'audio'"
           :src="media.url ?? undefined"
           controls
           :aria-label="media.description?.trim() || 'Audio attachment'"
-          class="status-media-audio"
+          class="status-media-audio status-media-audio--chrome"
         />
       </template>
     </template>
@@ -131,6 +174,7 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
         v-if="hidden"
         type="button"
         class="status-media-cw"
+        aria-label="Sensitive media — tap to reveal"
         :style="cwBackdropStyle(items)"
         @click.stop="emit('reveal')"
       >
@@ -144,7 +188,7 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
           :aria-label="carousel ? `Media carousel, ${items.length} items` : undefined"
           @keydown="onCarouselKeydown"
         >
-          <template v-for="(media, mediaIdx) in items" :key="media.id">
+          <template v-for="(media, mediaIdx) in visibleItems" :key="media.id">
             <button
               v-if="media.type === 'image'"
               type="button"
@@ -159,6 +203,7 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
                 :style="mediaImageStyle(media, !carousel)"
                 loading="lazy"
                 decoding="async"
+                @load="onImageLoad"
               />
               <span
                 v-if="media.description?.trim()"
@@ -183,16 +228,27 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
               :autoplay-gifs="autoplayGifs"
               :duration-label="mediaDurationLabel(media)"
               class="status-media-video"
+              @open="emit('open', $event)"
             />
             <audio
               v-else-if="media.type === 'audio'"
               :src="media.url ?? undefined"
               controls
               :aria-label="media.description?.trim() || 'Audio attachment'"
-              class="status-media-audio"
+              class="status-media-audio status-media-audio--chrome"
             />
           </template>
+          <button
+            v-if="overflowCount > 0"
+            type="button"
+            class="status-media-hit status-media-overflow"
+            :aria-label="`Show ${overflowCount} more media`"
+            @click.stop="openOverflow"
+          >
+            <span class="status-media-overflow__label">+{{ overflowCount }}</span>
+          </button>
         </div>
+        <span v-if="carousel" class="sr-only" aria-live="polite">{{ carouselLive }}</span>
       </template>
     </template>
   </div>
@@ -242,7 +298,7 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
       }
     }
 
-    // 4-up: crisp 2x2 mosaic
+    // 4-up (+ overflow): crisp 2x2 mosaic
     &:has(> *:nth-child(4)) {
       grid-template-columns: repeat(2, 1fr);
       grid-template-rows: repeat(2, minmax(0, 145px));
@@ -313,6 +369,29 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
 
 .status-media-hit {
   position: relative;
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.status-media-overflow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 145px;
+  background: var(--neo-bg-tertiary);
+  cursor: pointer;
+
+  &__label {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--neo-text-primary);
+  }
 }
 
 .status-media-cw {
@@ -336,21 +415,6 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
     font-size: 0.8em;
     color: var(--neo-text-muted);
   }
-}
-
-.status-media-hit {
-  display: block;
-  padding: 0;
-  margin: 0;
-  border: none;
-  background: none;
-  cursor: zoom-in;
-  overflow: hidden;
-  max-width: 100%;
-}
-
-.status-media-hit {
-  position: relative;
 }
 
 .status-media-alt-badge {
@@ -384,8 +448,13 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
   border-radius: var(--neo-radius-md, 8px);
   display: block;
   cursor: pointer;
-  transition: opacity var(--neo-transition-fast, 0.15s ease);
+  opacity: 0;
+  transition: opacity 0.2s ease;
   background: var(--neo-bg-tertiary);
+
+  &.is-loaded {
+    opacity: 1;
+  }
 
   @media (max-height: 500px) and (orientation: landscape) {
     max-height: calc(100dvh - 4.5rem);
@@ -394,25 +463,6 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
   @media (hover: hover) {
     &:hover { opacity: 0.95; }
   }
-}
-
-.status-media-video-wrap {
-  position: relative;
-  width: 100%;
-}
-
-.status-media-video-badge {
-  position: absolute;
-  top: 0.45rem;
-  left: 0.45rem;
-  padding: 0.12rem 0.4rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, #000 62%, transparent);
-  color: #fff;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  pointer-events: none;
 }
 
 .status-media-video,
@@ -433,6 +483,24 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
   }
 }
 
+.status-media-audio--chrome {
+  padding: 0.65rem 0.75rem;
+  background: var(--neo-bg-secondary);
+  border: 1px solid var(--neo-border-color);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 @media (min-width: 1024px) {
   .status-media-image {
     max-height: 400px;
@@ -442,5 +510,6 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
 :global(.status-card--reduce-motion) .status-media-image {
   transition: none !important;
   animation: none !important;
+  opacity: 1;
 }
 </style>

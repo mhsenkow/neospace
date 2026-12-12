@@ -144,6 +144,30 @@ type ThreadSegment = { id: string; text: string }
 const extraSegments = ref<ThreadSegment[]>([])
 const postOptionsOpen = ref(false)
 const emojiPickerOpen = ref(false)
+const emojiRootRef = ref<HTMLElement | null>(null)
+
+const dismissEmojiPicker = () => {
+  emojiPickerOpen.value = false
+}
+
+useFocusTrap(emojiRootRef, emojiPickerOpen, { onEscape: dismissEmojiPicker })
+
+const onEmojiOutside = (e: PointerEvent) => {
+  if (!emojiPickerOpen.value) return
+  const root = emojiRootRef.value
+  if (root?.contains(e.target as Node)) return
+  dismissEmojiPicker()
+}
+
+watch(emojiPickerOpen, (open) => {
+  if (!import.meta.client) return
+  if (open) document.addEventListener('pointerdown', onEmojiOutside, true)
+  else document.removeEventListener('pointerdown', onEmojiOutside, true)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onEmojiOutside, true)
+})
 const contextExpanded = ref(false)
 const COMMON_EMOJI = ['😀', '😂', '🥰', '😍', '🔥', '👍', '👏', '🙌', '💯', '✨', '🎉', '❤️', '💜', '👀', '😅', '🙏']
 
@@ -1333,6 +1357,15 @@ defineExpose({
       <span class="compose-drop__label">Drop photos to add</span>
     </div>
 
+    <div
+      v-if="!instancesStore.isAuthenticated"
+      class="compose-guest-banner"
+      role="status"
+    >
+      <p class="compose-guest-banner__text">Sign in to post, reply, and upload media.</p>
+      <NuxtLink to="/settings" class="compose-guest-banner__cta">Sign in</NuxtLink>
+    </div>
+
     <!-- Threads pill: avatar · field with Send tucked inside -->
     <div v-if="compact" class="compose-pill" @click.stop>
       <img
@@ -1359,12 +1392,17 @@ defineExpose({
         <button
           type="button"
           class="compose-send"
-          :class="{ 'compose-send--ready': canPost }"
+          :class="{ 'compose-send--ready': canPost, 'compose-send--alt-warn': missingAltCount > 0 }"
           :disabled="!canPost"
           :aria-label="submitAriaLabel"
           :title="compact ? (inReplyToId ? 'Send reply · Enter' : 'Post · Enter') : submitShortcutTitle"
           @click.stop="handlePost"
         >
+          <span
+            v-if="missingAltCount > 0"
+            class="compose-send__badge"
+            aria-hidden="true"
+          >{{ missingAltCount }}</span>
           <FunLoader
             v-if="isPosting || isUploading"
             variant="seed"
@@ -1473,7 +1511,7 @@ defineExpose({
             >
               <NeoIcon name="mic" :size="18" :stroke="1.75" />
             </button>
-            <div class="compose-emoji">
+            <div ref="emojiRootRef" class="compose-emoji">
               <button
                 type="button"
                 class="compose-tool"
@@ -1906,6 +1944,35 @@ defineExpose({
 <style lang="scss" scoped>
 @use '~/assets/css/compose' as compose;
 
+.compose-guest-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--neo-radius-md, 8px);
+  background: color-mix(in srgb, var(--neo-accent) 10%, var(--neo-bg-secondary));
+  border: 1px solid color-mix(in srgb, var(--neo-accent) 28%, var(--neo-border-color));
+
+  &__text {
+    margin: 0;
+    flex: 1 1 12rem;
+    font-size: 0.875rem;
+    color: var(--neo-text-secondary);
+  }
+
+  &__cta {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--neo-accent);
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
 .compose {
   position: relative;
   display: flex;
@@ -1987,6 +2054,24 @@ defineExpose({
         background 0.14s ease,
         transform 0.12s ease,
         opacity 0.12s ease;
+
+      &__badge {
+        position: absolute;
+        top: -0.2rem;
+        right: -0.2rem;
+        min-width: 1rem;
+        height: 1rem;
+        padding: 0 0.2rem;
+        border-radius: 999px;
+        background: var(--neo-danger);
+        font-size: 0.5625rem;
+        font-weight: 700;
+        line-height: 1rem;
+      }
+
+      &--alt-warn:not(:disabled) {
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--neo-danger) 50%, transparent);
+      }
 
       &--ready {
         background: var(--neo-accent);

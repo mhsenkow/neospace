@@ -21,6 +21,8 @@ const BODY = JSON.stringify({
           '/messages/*',
           '/notifications',
           '/notifications/*',
+          '/packs/*',
+          '/algorithms/*',
         ],
       },
     ],

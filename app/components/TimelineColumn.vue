@@ -27,9 +27,15 @@ import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
 import { useColumnDnd } from '~/composables/useColumnDnd'
 import { useTimelineColumn } from '~/composables/useTimelineColumn'
 import { annotateSelfThreadBundles } from '~/utils/threadBundle'
-import { preloadFlipMedia } from '~/utils/flipPreload'
+import { nextRovingIndex } from '~/utils/rovingTablist'
+import {
+  flipPreloadRetainUrls,
+  preloadFlipMedia,
+  retainFlipPreloadUrls,
+} from '~/utils/flipPreload'
 import { useBookmarkFoldersStore } from '~/stores/bookmarkFolders'
 import { useFeedWindow } from '~/composables/useFeedWindow'
+import { useRequestFeedRefresh } from '~/composables/useBoardNav'
 import { triggerHaptic } from '~/utils/nativeCapabilities'
 import type { NeoIconName } from '~/utils/neoIcons'
 
@@ -161,6 +167,7 @@ const {
   lastLoadAddedNothing,
   sparsePauseCopy,
   endOfFeedCopy,
+  noLiveUpdatesCopy,
   timelineGap,
   recoverTimelineGap,
   jumpToNew,
@@ -187,17 +194,49 @@ const {
   withPrependMotion,
 })
 
+const { refreshTick } = useRequestFeedRefresh()
+watch(refreshTick, () => {
+  if (props.focused && !props.paused) void fetchTimeline(true)
+})
+
 const selfThreadBundles = computed(() =>
   annotateSelfThreadBundles(displayRows.value.map((r) => r.status)),
 )
 
 const bookmarkFoldersStore = useBookmarkFoldersStore()
+const folderStorageKey = computed(
+  () => `loomspace_bookmark_folder:${instancesStore.activeAccountId || 'anon'}:${props.column.id}`,
+)
 const activeBookmarkFolderId = ref<string | null>(null)
 const addingFolder = ref(false)
 const newFolderName = ref('')
 const folderCreateError = ref('')
 const folderMenuId = ref<string | null>(null)
+const folderRenameOpen = ref(false)
+const folderRenameValue = ref('')
+const folderDeleteConfirm = ref(false)
+const folderLongPressTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const homeModeAnnounce = ref('')
+
+try {
+  const saved = localStorage.getItem(folderStorageKey.value)
+  if (saved) activeBookmarkFolderId.value = saved
+} catch { /* ignore */ }
+
+watch(activeBookmarkFolderId, (id) => {
+  try {
+    if (id) localStorage.setItem(folderStorageKey.value, id)
+    else localStorage.removeItem(folderStorageKey.value)
+  } catch { /* ignore */ }
+})
+
+watch(folderStorageKey, (key) => {
+  try {
+    activeBookmarkFolderId.value = localStorage.getItem(key)
+  } catch {
+    activeBookmarkFolderId.value = null
+  }
+})
 
 const submitNewFolder = () => {
   folderCreateError.value = ''
@@ -211,22 +250,108 @@ const submitNewFolder = () => {
   addingFolder.value = false
 }
 
-const renameActiveFolder = () => {
+const folderRenameInput = ref<HTMLInputElement | null>(null)
+
+const openFolderRename = () => {
   const id = folderMenuId.value
   if (!id) return
-  const next = window.prompt('Rename folder')
-  if (next == null) return
-  bookmarkFoldersStore.renameFolder(id, next)
+  const folder = bookmarkFoldersStore.folders.find((f) => f.id === id)
+  folderRenameValue.value = folder?.name || ''
+  folderRenameOpen.value = true
+  folderDeleteConfirm.value = false
+  nextTick(() => folderRenameInput.value?.focus())
+}
+
+const commitFolderRename = () => {
+  const id = folderMenuId.value
+  if (!id) return
+  bookmarkFoldersStore.renameFolder(id, folderRenameValue.value)
+  folderRenameOpen.value = false
   folderMenuId.value = null
 }
 
-const deleteActiveFolder = () => {
+const openFolderDelete = () => {
+  folderDeleteConfirm.value = true
+  folderRenameOpen.value = false
+}
+
+const commitFolderDelete = () => {
   const id = folderMenuId.value
   if (!id) return
-  if (!window.confirm('Delete this bookmark folder? Posts stay bookmarked.')) return
   if (activeBookmarkFolderId.value === id) activeBookmarkFolderId.value = null
   bookmarkFoldersStore.deleteFolder(id)
+  folderDeleteConfirm.value = false
   folderMenuId.value = null
+}
+
+const dismissFolderMenu = () => {
+  folderMenuId.value = null
+  folderRenameOpen.value = false
+  folderDeleteConfirm.value = false
+  if (folderLongPressTimer.value) {
+    clearTimeout(folderLongPressTimer.value)
+    folderLongPressTimer.value = null
+  }
+}
+
+const armFolderLongPress = (folderId: string, e: PointerEvent) => {
+  if (e.button !== 0) return
+  if (folderLongPressTimer.value) clearTimeout(folderLongPressTimer.value)
+  folderLongPressTimer.value = setTimeout(() => {
+    folderMenuId.value = folderId
+    folderRenameOpen.value = false
+    folderDeleteConfirm.value = false
+    folderLongPressTimer.value = null
+  }, 480)
+}
+
+const clearFolderLongPress = () => {
+  if (folderLongPressTimer.value) {
+    clearTimeout(folderLongPressTimer.value)
+    folderLongPressTimer.value = null
+  }
+}
+
+const onFolderMenuKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    dismissFolderMenu()
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onFolderOutsidePointer, true)
+  document.addEventListener('keydown', onFolderMenuKeydown)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', onFolderOutsidePointer, true)
+  document.removeEventListener('keydown', onFolderMenuKeydown)
+  clearFolderLongPress()
+})
+
+function onFolderOutsidePointer(e: PointerEvent) {
+  if (!folderMenuId.value) return
+  const t = e.target as HTMLElement | null
+  if (t?.closest?.('.column-folder-menu') || t?.closest?.('.column-folder-chip')) return
+  dismissFolderMenu()
+}
+
+const folderTabIds = computed(() => [
+  null as string | null,
+  ...bookmarkFoldersStore.folders.map((f) => f.id),
+])
+
+const onFolderTablistKeydown = (e: KeyboardEvent) => {
+  const ids = folderTabIds.value
+  const current = activeBookmarkFolderId.value
+  const idx = ids.indexOf(current)
+  if (idx < 0) return
+  const nextIdx = nextRovingIndex(idx, ids.length, e.key)
+  if (nextIdx === null) return
+  e.preventDefault()
+  activeBookmarkFolderId.value = ids[nextIdx] ?? null
+  const tabs = (e.currentTarget as HTMLElement | null)?.querySelectorAll<HTMLElement>('[role="tab"]')
+  tabs?.[nextIdx]?.focus()
 }
 
 const refreshColumn = () => {
@@ -263,8 +388,50 @@ const {
   estimatedHeight: 260,
 })
 
+const FLIP_MOUNT_RADIUS = 2
+const flipActiveIndex = ref(0)
+
+const flipMountRange = computed(() => {
+  const total = filteredDisplayRows.value.length
+  if (!isFlip.value || total <= 0) {
+    return { start: 0, end: 0, topSpacerPx: 0, bottomSpacerPx: 0, portPx: 0 }
+  }
+  const portPx =
+    scrollContainer.value?.clientHeight ||
+    (typeof window !== 'undefined' ? window.innerHeight : 800)
+  const start = Math.max(0, flipActiveIndex.value - FLIP_MOUNT_RADIUS)
+  const end = Math.min(total, flipActiveIndex.value + FLIP_MOUNT_RADIUS + 1)
+  return {
+    start,
+    end,
+    topSpacerPx: start * portPx,
+    bottomSpacerPx: Math.max(0, (total - end) * portPx),
+    portPx,
+  }
+})
+
+const flipWindowedRows = computed(() =>
+  filteredDisplayRows.value
+    .slice(flipMountRange.value.start, flipMountRange.value.end)
+    .map((row, offset) => ({
+      row,
+      index: flipMountRange.value.start + offset,
+    })),
+)
+
+const syncFlipActiveFromScroll = (el: HTMLElement) => {
+  const port = el.clientHeight || 1
+  const idx = Math.min(
+    filteredDisplayRows.value.length - 1,
+    Math.max(0, Math.round(el.scrollTop / port)),
+  )
+  if (idx !== flipActiveIndex.value) flipActiveIndex.value = idx
+}
+
 const onColumnScrollPassive = (e: Event) => {
-  onFeedWindowScroll(e.currentTarget as HTMLElement | null)
+  const el = e.currentTarget as HTMLElement | null
+  onFeedWindowScroll(el)
+  if (isFlip.value && el) syncFlipActiveFromScroll(el)
 }
 
 // Haptic detent when mobile pull-to-refresh crosses threshold
@@ -275,12 +442,18 @@ watch(
   },
 )
 
-// Smart N+1 / N+2 media preloading when Flip mode is active (respects Save-Data)
+const syncFlipMediaPreload = () => {
+  if (!isFlip.value || !filteredDisplayRows.value.length) return
+  const statuses = filteredDisplayRows.value.map((r) => r.status)
+  const active = flipActiveIndex.value
+  preloadFlipMedia(statuses, active, 2)
+  retainFlipPreloadUrls(flipPreloadRetainUrls(statuses, active, FLIP_MOUNT_RADIUS, 2))
+}
+
 watch(
-  () => [isFlip.value, displayRows.value.length] as const,
-  ([flip]) => {
-    if (!flip || !displayRows.value.length) return
-    preloadFlipMedia(displayRows.value.map((r) => r.status), 0, 2)
+  () => [isFlip.value, flipActiveIndex.value, filteredDisplayRows.value.length] as const,
+  () => {
+    syncFlipMediaPreload()
   },
 )
 
@@ -308,9 +481,11 @@ const syncFlipPort = () => {
 }
 
 watch(isFlip, () => {
+  flipActiveIndex.value = 0
   nextTick(() => {
     syncFlipPort()
     scrollContainer.value?.scrollTo({ top: 0 })
+    syncFlipMediaPreload()
   })
 })
 
@@ -491,7 +666,17 @@ const feedLabel = computed(() => {
     }
     return homeFeedMode.value === 'following' ? 'Following' : 'For You'
   }
-  return FEED_LABELS[props.column.feedType] ?? props.column.feedType
+  // Disambiguate duplicate feed labels across multi-account columns
+  const base = FEED_LABELS[props.column.feedType] ?? props.column.feedType
+  if (
+    (props.column.feedType === 'favourites' ||
+      props.column.feedType === 'bookmarks' ||
+      props.column.feedType === 'notifications') &&
+    browsingHost.value
+  ) {
+    return `${base} · ${browsingHost.value}`
+  }
+  return base
 })
 
 /** Guest browsing only auth-gated hosts (e.g. mastodon.social) with no token */
@@ -561,7 +746,7 @@ const emptyState = computed((): {
     return {
       icon: 'heart',
       title: 'No liked posts yet',
-      body: 'Posts you like show up here.',
+      body: 'Posts you like show up here. This column has no live updates — pull to refresh.',
       actions: [],
     }
   }
@@ -572,14 +757,14 @@ const emptyState = computed((): {
       return {
         icon: 'bookmark',
         title: folder ? `“${folder.name}” is empty` : 'Folder is empty',
-        body: 'Open Share on a bookmarked post and choose Save to this folder.',
+        body: 'Open Share on a bookmarked post and choose Save to this folder. No live updates — pull to refresh.',
         actions: [],
       }
     }
     return {
       icon: 'bookmark',
       title: 'Nothing saved yet',
-      body: 'Bookmark posts to read them later in this feed.',
+      body: 'Bookmark posts to read them later. This column has no live updates — pull to refresh.',
       actions: [],
     }
   }
@@ -589,7 +774,7 @@ const emptyState = computed((): {
       icon: 'filter',
       title: activeRecipe.value ? `No matches in ${activeRecipe.value.name}` : 'Algorithm not found',
       body: activeRecipe.value
-        ? 'Try loosening filters, or wait for more posts on the source timeline.'
+        ? 'Try loosening filters, or wait for more posts on the source timeline. Algorithms don’t stream live — pull to refresh.'
         : 'This recipe isn’t on this device. Open the share link again to import it.',
       actions: [],
     }
@@ -725,6 +910,9 @@ onUnmounted(() => {
   >
     <h2 class="column-title">{{ feedLabel }}</h2>
     <span class="sr-only" aria-live="polite">{{ homeModeAnnounce }}</span>
+    <p v-if="noLiveUpdatesCopy && !isLoading" class="column-static-hint" role="note">
+      {{ noLiveUpdatesCopy }}
+    </p>
 
     <!-- Column Header — drag handle, reorder arrows and close live in ColumnChrome -->
     <ColumnChrome
@@ -1027,6 +1215,7 @@ onUnmounted(() => {
         class="column-folders-bar"
         role="tablist"
         aria-label="Bookmark folders"
+        @keydown="onFolderTablistKeydown"
       >
         <button
           type="button"
@@ -1048,16 +1237,40 @@ onUnmounted(() => {
           :aria-selected="activeBookmarkFolderId === folder.id"
           :title="'Click to filter · long-press or right-click to manage'"
           @click="activeBookmarkFolderId = folder.id"
-          @contextmenu.prevent="folderMenuId = folder.id"
-          @pointerdown="(e) => { if (e.button === 0) { /* arm long-press */ } }"
+          @contextmenu.prevent="folderMenuId = folder.id; folderRenameOpen = false; folderDeleteConfirm = false"
+          @pointerdown="armFolderLongPress(folder.id, $event)"
+          @pointerup="clearFolderLongPress"
+          @pointerleave="clearFolderLongPress"
+          @pointercancel="clearFolderLongPress"
         >
           {{ folder.name }}
           <span v-if="folder.statusIds.length" class="column-folder-chip__count">{{ folder.statusIds.length }}</span>
         </button>
-        <div v-if="folderMenuId" class="column-folder-menu" role="menu">
-          <button type="button" role="menuitem" class="column-folder-chip" @click="renameActiveFolder">Rename</button>
-          <button type="button" role="menuitem" class="column-folder-chip" @click="deleteActiveFolder">Delete</button>
-          <button type="button" role="menuitem" class="column-folder-chip" @click="folderMenuId = null">Cancel</button>
+        <div v-if="folderMenuId" class="column-folder-menu" role="menu" aria-label="Folder actions">
+          <template v-if="folderRenameOpen">
+            <form class="column-folder-form" @submit.prevent="commitFolderRename">
+              <input
+                ref="folderRenameInput"
+                v-model="folderRenameValue"
+                type="text"
+                class="column-folder-input"
+                maxlength="48"
+                aria-label="Rename folder"
+                @keydown.escape.prevent="dismissFolderMenu"
+              />
+              <button type="submit" class="column-folder-chip is-active" role="menuitem">Save</button>
+            </form>
+          </template>
+          <template v-else-if="folderDeleteConfirm">
+            <p class="column-folder-menu__confirm">Delete this folder? Posts stay bookmarked.</p>
+            <button type="button" role="menuitem" class="column-folder-chip" @click="commitFolderDelete">Delete</button>
+            <button type="button" role="menuitem" class="column-folder-chip" @click="dismissFolderMenu">Cancel</button>
+          </template>
+          <template v-else>
+            <button type="button" role="menuitem" class="column-folder-chip" @click="openFolderRename">Rename</button>
+            <button type="button" role="menuitem" class="column-folder-chip" @click="openFolderDelete">Delete</button>
+            <button type="button" role="menuitem" class="column-folder-chip" @click="dismissFolderMenu">Cancel</button>
+          </template>
         </div>
         <form v-if="addingFolder" class="column-folder-form" @submit.prevent="submitNewFolder">
           <input
@@ -1233,15 +1446,29 @@ onUnmounted(() => {
           @keydown="onFeedKeydown"
         >
           <template v-if="isFlip">
+            <div
+              v-if="flipMountRange.topSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${flipMountRange.topSpacerPx}px`, flex: `0 0 ${flipMountRange.topSpacerPx}px` }"
+            />
             <RealPostCard
-              v-for="(row, idx) in filteredDisplayRows"
+              v-for="{ row, index } in flipWindowedRows"
               :key="row.key"
               :status="row.status"
               :column-id="column.id"
               variant="flip"
               hide-inline-reply
-              :aria-posinset="idx + 1"
+              :avatar-high-priority="index >= flipMountRange.start && index < flipMountRange.start + 3"
+              :aria-posinset="index + 1"
               :aria-setsize="feedSetSize"
+            />
+            <div
+              v-if="flipMountRange.bottomSpacerPx > 0"
+              aria-hidden="true"
+              :style="{
+                height: `${flipMountRange.bottomSpacerPx}px`,
+                flex: `0 0 ${flipMountRange.bottomSpacerPx}px`,
+              }"
             />
           </template>
           <template v-else>
@@ -1255,8 +1482,12 @@ onUnmounted(() => {
               :key="entry.item.key"
               :status="entry.item.status"
               :column-id="column.id"
-              :thread-connector="selfThreadBundles.get((entry.item.status.reblog || entry.item.status).id)?.connector"
+              :thread-connect="selfThreadBundles.get((entry.item.status.reblog || entry.item.status).id)?.connector || 'none'"
+              :hidden-tail-count="selfThreadBundles.get((entry.item.status.reblog || entry.item.status).id)?.hiddenTailCount || 0"
               :class="{ 'post-list-enter': enteringKeys.has(entry.item.key) }"
+              :avatar-high-priority="
+                entry.index >= feedWindowRange.start && entry.index < feedWindowRange.start + 3
+              "
               :aria-posinset="entry.index + 1"
               :aria-setsize="feedSetSize"
             />
@@ -1364,6 +1595,14 @@ onUnmounted(() => {
       box-sizing: border-box;
     }
   }
+}
+
+.column-static-hint {
+  margin: 0;
+  padding: 0.25rem 0.75rem 0;
+  font-size: var(--neo-font-xs, 0.75rem);
+  color: var(--neo-text-tertiary, #6b7280);
+  text-align: center;
 }
 
 .column-title {
@@ -2412,7 +2651,7 @@ onUnmounted(() => {
   border-radius: 999px;
   border: 1px solid var(--neo-border);
   background: transparent;
-  color: var(--neo-text-secondary);
+  color: var(--neo-text-primary);
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
@@ -2421,6 +2660,7 @@ onUnmounted(() => {
     background: var(--neo-accent-subtle, color-mix(in srgb, var(--neo-accent) 16%, transparent));
     border-color: var(--neo-accent);
     color: var(--neo-accent);
+    font-weight: 650;
   }
 
   &--add {
@@ -2449,5 +2689,30 @@ onUnmounted(() => {
   background: var(--neo-bg-elevated, var(--neo-bg-secondary));
   color: var(--neo-text);
   font-size: 0.78rem;
+}
+
+.column-folder-menu {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  padding: 0.2rem;
+  border-radius: 12px;
+  background: var(--neo-bg-elevated, var(--neo-bg-secondary));
+  border: 1px solid var(--neo-border);
+
+  &__confirm {
+    margin: 0;
+    padding: 0 0.35rem;
+    font-size: 0.75rem;
+    color: var(--neo-text-secondary);
+    max-width: 11rem;
+  }
+}
+
+.column-folder-error {
+  font-size: 0.72rem;
+  color: var(--neo-danger, #c44);
 }
 </style>

@@ -92,9 +92,11 @@ export async function shareViaNativeOrWeb(payload: {
 
 const ALLOWED_DEEP_LINK_PREFIXES = [
   '/status/',
+  '/groups',
   '/groups/',
   '/packs/',
   '/algorithms/',
+  '/profile',
   '/profile/',
   '/notifications',
   '/messages',

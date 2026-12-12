@@ -4,10 +4,12 @@
  * Shows avatar, display name, handle, bio snippet, follower/following counts, and quick Open Profile.
  */
 import { useProfileHoverCard } from '~/composables/useProfileHoverCard'
+import { useColumnsStore } from '~/stores/columns'
 import { stripHtml } from '~/utils/stripHtml'
 import { formatCompactCount } from '~/utils/formatCount'
 
 const router = useRouter()
+const columnsStore = useColumnsStore()
 const { activeTarget, cancelClose, scheduleClose, closeNow } = useProfileHoverCard()
 
 const bioSnippet = computed(() => {
@@ -29,7 +31,17 @@ const cardStyle = computed(() => {
 function openProfile() {
   const acct = activeTarget.value?.account.acct
   closeNow()
-  if (acct) void router.push(`/profile/${encodeURIComponent(acct)}`)
+  if (!acct) return
+  const handle = acct.startsWith('@') ? acct.slice(1) : acct
+  // Prefer in-board peek when the desk has multiple columns
+  if (columnsStore.columns.length > 1 && typeof columnsStore.peekProfileInColumn === 'function') {
+    const focusId = columnsStore.focusedColumnId || columnsStore.columns[0]?.id
+    if (focusId) {
+      columnsStore.peekProfileInColumn(focusId, handle)
+      return
+    }
+  }
+  void router.push({ path: '/profile', query: { user: handle } })
 }
 </script>
 

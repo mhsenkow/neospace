@@ -29,6 +29,26 @@ export function useNavChromeHidden() {
   return useState('neo-nav-chrome-hidden', () => false)
 }
 
+/** Bumps when the user asks to refresh the focused home-board column (command palette). */
+export function useRequestFeedRefresh() {
+  const tick = useState('neo-feed-refresh-tick', () => 0)
+  const requestFeedRefresh = () => {
+    tick.value += 1
+  }
+  return { refreshTick: tick, requestFeedRefresh }
+}
+
+export function useKeyboardShortcutsHelp() {
+  const open = useState('neo-keyboard-shortcuts-open', () => false)
+  const showKeyboardShortcuts = () => {
+    open.value = true
+  }
+  const hideKeyboardShortcuts = () => {
+    open.value = false
+  }
+  return { shortcutsOpen: open, showKeyboardShortcuts, hideKeyboardShortcuts }
+}
+
 export function useBoardNav() {
   const columnsStore = useColumnsStore()
   const router = useRouter()

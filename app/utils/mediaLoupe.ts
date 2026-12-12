@@ -49,6 +49,18 @@ export function mediaAttachmentLoupeMeta(media: {
   }
 }
 
+/** Direct media URL for a multi-attachment status (Mastodon `/media/:id` suffix). */
+export function statusMediaShareUrl(
+  statusUrl: string | null | undefined,
+  mediaId?: string | null,
+): string | null {
+  const base = statusUrl?.trim()
+  if (!base) return null
+  const normalized = base.replace(/\/$/, '')
+  if (!mediaId) return normalized
+  return `${normalized}/media/${encodeURIComponent(mediaId)}`
+}
+
 /** Greatest common divisor for simplifying aspect ratios */
 const gcd = (a: number, b: number): number => {
   a = Math.abs(Math.round(a))

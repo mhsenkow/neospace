@@ -1319,6 +1319,7 @@ export const useColumnsStore = defineStore('columns', {
         this.focusedColumnId = rematch?.id ?? null
         this.saveDeskLayout()
       }
+      this.ensureTabsFocus()
     },
   },
 })

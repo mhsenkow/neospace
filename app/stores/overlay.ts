@@ -36,6 +36,8 @@ export type LightboxState = {
   alt: string
   items: LightboxItem[]
   index: number
+  /** Mastodon status URL — used to build per-slide share links in galleries */
+  shareStatusUrl: string
 }
 
 export type ConfirmState = {
@@ -126,6 +128,7 @@ export const useOverlayStore = defineStore('overlay', {
       alt: '',
       items: [],
       index: 0,
+      shareStatusUrl: '',
     } as LightboxState,
     confirm: {
       open: false,
@@ -195,7 +198,13 @@ export const useOverlayStore = defineStore('overlay', {
       threadPeekOnReplied = null
     },
 
-    openLightbox(opts: { src: string; alt?: string; items?: LightboxItem[]; index?: number }) {
+    openLightbox(opts: {
+      src: string
+      alt?: string
+      items?: LightboxItem[]
+      index?: number
+      shareStatusUrl?: string
+    }) {
       const items =
         opts.items?.length
           ? opts.items
@@ -208,6 +217,7 @@ export const useOverlayStore = defineStore('overlay', {
         alt: current.alt,
         items,
         index,
+        shareStatusUrl: opts.shareStatusUrl?.trim() || '',
       }
     },
 
@@ -222,7 +232,7 @@ export const useOverlayStore = defineStore('overlay', {
     },
 
     closeLightbox() {
-      this.lightbox = { open: false, src: '', alt: '', items: [], index: 0 }
+      this.lightbox = { open: false, src: '', alt: '', items: [], index: 0, shareStatusUrl: '' }
     },
 
     openConfirm(opts: {

@@ -245,7 +245,7 @@ export function encodeAlgorithmShare(recipe: AlgorithmRecipe): string {
 
 export type DecodeAlgorithmShareResult =
   | { ok: true; payload: AlgorithmSharePayload }
-  | { ok: false; reason: 'invalid' | 'version' }
+  | { ok: false; reason: 'invalid' | 'version' | 'parse' }
 
 export function tryDecodeAlgorithmShare(raw: string): DecodeAlgorithmShareResult {
   try {
@@ -263,7 +263,8 @@ export function tryDecodeAlgorithmShare(raw: string): DecodeAlgorithmShareResult
     }
     if (parsed.r !== undefined && !isRankerId(parsed.r)) delete parsed.r
     return { ok: true, payload: parsed }
-  } catch {
+  } catch (e) {
+    if (e instanceof SyntaxError) return { ok: false, reason: 'parse' }
     return { ok: false, reason: 'invalid' }
   }
 }

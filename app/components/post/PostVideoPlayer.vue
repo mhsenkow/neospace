@@ -20,6 +20,10 @@ const props = withDefaults(
   { autoplayGifs: false, durationLabel: null },
 )
 
+const emit = defineEmits<{
+  open: [media: mastodon.v1.MediaAttachment]
+}>()
+
 const vGifvAutoplay = gifvAutoplay
 const { muted, toggleMuted } = useSessionMediaMute()
 
@@ -131,6 +135,30 @@ function onScrubUp(e: PointerEvent) {
   scrubbing.value = false
 }
 
+function onScrubKeydown(e: KeyboardEvent) {
+  const el = videoEl.value
+  if (!el || !duration.value) return
+  const step = e.shiftKey ? 10 : 5
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    el.currentTime = Math.max(0, el.currentTime - step)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    el.currentTime = Math.min(duration.value, el.currentTime + step)
+  } else if (e.key === 'Home') {
+    e.preventDefault()
+    el.currentTime = 0
+  } else if (e.key === 'End') {
+    e.preventDefault()
+    el.currentTime = duration.value
+  }
+  currentTime.value = el.currentTime
+}
+
+function openLightbox() {
+  emit('open', props.media)
+}
+
 onUnmounted(() => {
   if (glyphTimer) clearTimeout(glyphTimer)
   if (holdTimer) clearTimeout(holdTimer)
@@ -197,6 +225,18 @@ onUnmounted(() => {
       {{ muted ? 'Muted' : 'Sound' }}
     </button>
 
+    <button
+      type="button"
+      class="pvp__expand"
+      aria-label="Open media viewer"
+      title="Expand"
+      @click.stop="openLightbox"
+    >
+      Expand
+    </button>
+
+    <p v-if="isGifv && !muted" class="pvp__gif-note" aria-live="polite">GIF stays silent</p>
+
     <div
       v-if="!isGifv && duration > 0"
       class="pvp__scrub"
@@ -210,6 +250,7 @@ onUnmounted(() => {
       @pointermove="onScrubMove"
       @pointerup="onScrubUp"
       @pointercancel="onScrubUp"
+      @keydown="onScrubKeydown"
       @click.stop
     >
       <span v-if="scrubbing" class="pvp__scrub-tip">
@@ -294,6 +335,37 @@ onUnmounted(() => {
   font-weight: 650;
   cursor: pointer;
   backdrop-filter: blur(6px);
+}
+
+.pvp__expand {
+  position: absolute;
+  right: 0.55rem;
+  top: 0.55rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+}
+
+.pvp__gif-note {
+  position: absolute;
+  left: 0.55rem;
+  bottom: 0.55rem;
+  margin: 0;
+  padding: 0.12rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 0.625rem;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .pvp__scrub {

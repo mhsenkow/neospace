@@ -37,10 +37,10 @@ export function buildPostShareActions(input: BuildPostShareActionsInput): PostSh
   if (input.canInteract && input.canQuote) {
     items.push({ id: 'quote', label: 'Quote', hint: 'Post with your comment' })
   }
-  if (input.isRssItem || input.plainTextLength > 480) {
+  if (input.isRssItem || input.plainTextLength > 480 /* READER_PLAIN_TEXT_THRESHOLD */) {
     items.push({ id: 'reader', label: 'Reader view', hint: 'Clean 62ch distraction-free reading' })
   }
-  if (input.isBookmarked && input.folders && input.folders.length > 0) {
+  if (input.folders && input.folders.length > 0) {
     for (const folder of input.folders.slice(0, 6)) {
       items.push({
         id: `folder:${folder.id}`,

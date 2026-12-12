@@ -201,6 +201,24 @@ useHead({
 
         <!-- Your groups — quick jump (Threads hub style) -->
         <section
+          v-if="instancesStore.isAuthenticated && !joinedGroups.length && !groupsStore.isLoading"
+          class="groups-rail-section groups-joined-empty"
+        >
+          <h2 class="section-title">Your groups</h2>
+          <p class="groups-joined-empty__text">
+            Hashtag groups show up in Home. Search a tag to join, or start posting with <strong>#yourtag</strong>.
+          </p>
+          <div class="groups-joined-empty__actions">
+            <button type="button" class="neo-btn neo-btn--primary neo-btn--sm" @click="searchQuery = 'introduction'">
+              Try #introduction
+            </button>
+            <button type="button" class="neo-btn neo-btn--ghost neo-btn--sm" @click="viewGroup('loomspace')">
+              Browse #loomspace
+            </button>
+          </div>
+        </section>
+
+        <section
           v-if="instancesStore.isAuthenticated && joinedGroups.length > 0"
           class="groups-rail-section"
         >
@@ -218,7 +236,13 @@ useHead({
             >
               <NeoIcon name="chevron-left" :size="18" :stroke="2" />
             </button>
-            <div ref="joinedRailRef" class="groups-jump" role="list">
+            <div
+              ref="joinedRailRef"
+              class="groups-jump"
+              role="list"
+              tabindex="0"
+              aria-label="Your groups"
+            >
               <div
                 v-for="group in joinedGroups"
                 :key="group.tag"
@@ -271,7 +295,13 @@ useHead({
             >
               <NeoIcon name="chevron-left" :size="18" :stroke="2" />
             </button>
-            <div ref="suggestedRailRef" class="groups-rail" role="list">
+            <div
+              ref="suggestedRailRef"
+              class="groups-rail"
+              role="list"
+              tabindex="0"
+              aria-label="Suggested groups"
+            >
               <GroupCard
                 v-for="group in recommendedGroups"
                 :key="group.tag"
@@ -370,13 +400,18 @@ useHead({
             <p class="empty-state__text">
               {{
                 selectedCategory === 'all'
-                  ? 'No groups here yet — search any hashtag above.'
-                  : 'No groups found in this category.'
+                  ? 'No groups here yet — search any hashtag above to find or create one.'
+                  : 'No groups found in this category — try another or search a hashtag.'
               }}
             </p>
-            <NuxtLink to="/groups" class="neo-btn neo-btn--primary neo-btn--sm" @click.prevent="searchQuery = 'fediverse'">
-              Try #fediverse
-            </NuxtLink>
+            <div class="empty-state__actions">
+              <button type="button" class="neo-btn neo-btn--primary neo-btn--sm" @click="searchQuery = 'fediverse'">
+                Search #fediverse
+              </button>
+              <button type="button" class="neo-btn neo-btn--ghost neo-btn--sm" @click="searchQuery = 'introduction'">
+                Search #introduction
+              </button>
+            </div>
           </div>
 
           <p v-if="groupsStore.isLoading && filteredGroups.length > 0" class="groups-refreshing" role="status">
@@ -837,6 +872,33 @@ useHead({
 .empty-state__text {
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+
+.groups-joined-empty {
+  margin-bottom: 1.25rem;
+  padding: 0.5rem 0 1rem;
+
+  &__text {
+    margin: 0.35rem 0 0.75rem;
+    max-width: 28rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: var(--neo-text-muted);
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
 }
 
 .empty-emoji {

@@ -57,17 +57,65 @@ const embedSrc = computed(() => resolvePeerTubeEmbed(props.card))
 
 const playing = ref(false)
 
+const embedFailed = ref(false)
+const embedReady = ref(false)
+let embedTimeout: ReturnType<typeof setTimeout> | null = null
+
+const clearEmbedTimeout = () => {
+  if (embedTimeout) {
+    clearTimeout(embedTimeout)
+    embedTimeout = null
+  }
+}
+
 watch(
   () => props.card.url,
   () => {
     playing.value = false
+    embedFailed.value = false
+    embedReady.value = false
+    clearEmbedTimeout()
   },
 )
 
 const startPlayback = () => {
   if (!embedSrc.value) return
   playing.value = true
+  embedFailed.value = false
+  embedReady.value = false
+  clearEmbedTimeout()
+  embedTimeout = setTimeout(() => {
+    if (!embedReady.value) embedFailed.value = true
+  }, 12_000)
 }
+
+const onEmbedLoad = () => {
+  embedReady.value = true
+  embedFailed.value = false
+  clearEmbedTimeout()
+}
+
+const onEmbedError = () => {
+  embedFailed.value = true
+  clearEmbedTimeout()
+}
+
+const retryEmbed = () => {
+  embedFailed.value = false
+  embedReady.value = false
+  const src = embedSrc.value
+  if (!src || !playing.value) return
+  clearEmbedTimeout()
+  embedTimeout = setTimeout(() => {
+    if (!embedReady.value) embedFailed.value = true
+  }, 12_000)
+  playing.value = false
+  nextTick(() => {
+    playing.value = true
+  })
+}
+
+onUnmounted(() => clearEmbedTimeout())
 </script>
 
 <template>
@@ -89,7 +137,9 @@ const startPlayback = () => {
             @error="imageFailed = true"
           />
         </span>
-        <span v-else class="preview-card__media preview-card__media--empty" aria-hidden="true" />
+        <span v-else class="preview-card__media preview-card__media--empty">
+          <span class="preview-card__no-image">No preview image</span>
+        </span>
         <span class="preview-card__play" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
             <path d="M8 5.5v13l11-6.5-11-6.5z" />
@@ -109,7 +159,22 @@ const startPlayback = () => {
       </a>
     </div>
     <div v-else class="preview-card__embed-wrap">
+      <div v-if="embedFailed" class="preview-card__embed-error" role="alert">
+        <p>Couldn’t load this video here.</p>
+        <div class="preview-card__embed-error-actions">
+          <button type="button" class="preview-card__close" @click="retryEmbed">Try again</button>
+          <a
+            class="preview-card__open"
+            :href="card.url"
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+          >
+            Open on {{ hostname || 'PeerTube' }}
+          </a>
+        </div>
+      </div>
       <iframe
+        v-else
         class="preview-card__embed"
         :src="embedSrc"
         :title="card.title || 'PeerTube video'"
@@ -118,6 +183,8 @@ const startPlayback = () => {
         allowfullscreen
         loading="lazy"
         referrerpolicy="strict-origin-when-cross-origin"
+        @load="onEmbedLoad"
+        @error="onEmbedError"
       />
       <div class="preview-card__embed-actions">
         <button type="button" class="preview-card__close" @click="playing = false">
@@ -154,6 +221,13 @@ const startPlayback = () => {
           @error="imageFailed = true"
         />
         <span v-if="hostname" class="preview-card__domain-pill" aria-hidden="true">{{ hostname }}</span>
+      </div>
+      <div
+        v-else
+        class="preview-card__media preview-card__media--empty"
+        :style="cardPlaceholderStyle"
+      >
+        <span class="preview-card__no-image">No preview image</span>
       </div>
       <div class="preview-card__body">
         <p v-if="hostname || cardAuthorNames" class="preview-card__host">
@@ -283,11 +357,50 @@ const startPlayback = () => {
   }
 
   &--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     aspect-ratio: 16 / 9;
     max-height: none;
     min-height: 7rem;
     background: color-mix(in srgb, var(--neo-bg-tertiary) 80%, var(--neo-accent) 20%);
   }
+}
+
+.preview-card__no-image {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--neo-text-muted);
+  text-align: center;
+}
+
+.preview-card__embed-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  aspect-ratio: 16 / 9;
+  padding: 1rem;
+  background: #0a0a0a;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+
+  p {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+}
+
+.preview-card__embed-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem 0.75rem;
 }
 
 .preview-card__image {

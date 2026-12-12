@@ -191,7 +191,17 @@ export function clearLocalDeviceStorage() {
   const keys: string[] = []
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i)
-    if (k && (k.startsWith('neospace') || k.startsWith('neo_'))) keys.push(k)
+    if (!k) continue
+    if (
+      k.startsWith('neospace') ||
+      k.startsWith('neo_') ||
+      k.startsWith('neo-') ||
+      k.startsWith('neo:') ||
+      k.startsWith('loomspace-') ||
+      k === 'ibm.tools.shared'
+    ) {
+      keys.push(k)
+    }
   }
   for (const k of keys) localStorage.removeItem(k)
   try {

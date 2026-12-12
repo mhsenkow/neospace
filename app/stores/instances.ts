@@ -82,9 +82,11 @@ import {
   INSTANCE_INFO_FAIL_TTL_MS,
   INSTANCE_INFO_TTL_MS,
   PEEK_TIMEOUT_MS,
+  classifyInstancePeekFailure,
   readRemoteInstanceInfo,
   rememberPreviewInfo,
   rememberRemoteInstanceInfo,
+  type InstancePeekFailure,
 } from './instances/directory'
 import {
   hydrateInstancesWithTokens,
@@ -812,6 +814,15 @@ export const useInstancesStore = defineStore('instances', {
         const { purgeRecentSearches } = await import('~/composables/useRecentSearches')
         purgeRecentSearches(loggedOutUserId)
       }
+
+      const { useEntitiesStore } = await import('~/stores/entities')
+      useEntitiesStore().clearForAccount(instanceId)
+
+      const { clearRelationshipCache } = await import('~/composables/useRelationshipCache')
+      clearRelationshipCache(instanceId)
+
+      const { pruneOfflineQueueForInstance } = await import('~/composables/useOfflineQueue')
+      pruneOfflineQueueForInstance(instanceId)
     },
 
     /** Revoke tokens then drop the instance from LoomSpace */
@@ -1220,11 +1231,21 @@ export const useInstancesStore = defineStore('instances', {
         return apiInfo
       } catch (e) {
         logWarn(`Failed to fetch instance info for ${domain}:`, e)
+        const failure = classifyInstancePeekFailure(e)
         if (opts?.cacheFailure !== false) {
-          rememberRemoteInstanceInfo(key, { at: Date.now(), ok: false, value: null })
+          rememberRemoteInstanceInfo(key, { at: Date.now(), ok: false, value: null, failure })
         }
         return null
       }
+    },
+
+    instancePeekFailure(domain: string): InstancePeekFailure | null {
+      const key = domain.toLowerCase()
+      const cached = readRemoteInstanceInfo(key)
+      if (!cached || cached.ok || !cached.failure) return null
+      const ttl = INSTANCE_INFO_FAIL_TTL_MS
+      if (Date.now() - cached.at >= ttl) return null
+      return cached.failure
     },
 
     async openPreview(domain: string) {

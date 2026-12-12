@@ -230,6 +230,7 @@ defineExpose({ fileInput: fileInputEl })
         v-if="!compact && !submitInHeader"
         type="button"
         class="compose-submit neo-btn neo-btn--primary"
+        :class="{ 'compose-submit--alt-warn': missingAltCount > 0 }"
         :disabled="!canPost"
         :aria-label="submitAriaLabel"
         :title="submitShortcutTitle"
@@ -237,6 +238,11 @@ defineExpose({ fileInput: fileInputEl })
         @click="emit('submit')"
       >
         {{ submitLabel }}
+        <span
+          v-if="missingAltCount > 0"
+          class="compose-submit__badge"
+          aria-hidden="true"
+        >{{ missingAltCount }}</span>
       </button>
     </div>
   </div>
@@ -324,8 +330,29 @@ defineExpose({ fileInput: fileInputEl })
 }
 
 .compose-submit {
+  position: relative;
   min-width: 4.5rem;
   flex-shrink: 0;
+}
+
+.compose-submit__badge {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--neo-danger);
+  color: var(--neo-text-on-accent, #fff);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
+.compose-submit--alt-warn:not(:disabled) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--neo-danger) 45%, transparent);
 }
 
 .compose-submit:disabled {

@@ -6,7 +6,8 @@
 import { SETTINGS_CATEGORIES } from '~/data/settingsMetadata'
 import { useSettingsStore } from '~/stores/settings'
 import { useThemeStore } from '~/stores/theme'
-import { useBoardNav } from '~/composables/useBoardNav'
+import { useBoardNav, useKeyboardShortcutsHelp, useRequestFeedRefresh } from '~/composables/useBoardNav'
+import { useInstancesStore } from '~/stores/instances'
 import { toggleEdward } from '~/utils/edwardShell'
 
 const props = defineProps<{
@@ -18,14 +19,24 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const route = useRoute()
 const settingsStore = useSettingsStore()
 const themeStore = useThemeStore()
+const instancesStore = useInstancesStore()
 const { openCompose } = useBoardNav()
+const { requestFeedRefresh } = useRequestFeedRefresh()
+const { showKeyboardShortcuts } = useKeyboardShortcutsHelp()
 
 const query = ref('')
 const activeIdx = ref(0)
 const panelEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
+const listId = 'cmdk-list'
+
+const activeOptionId = computed(() => {
+  const item = filtered.value[activeIdx.value]
+  return item ? `cmdk-option-${item.id}` : undefined
+})
 
 useFocusTrap(panelEl, toRef(props, 'open'), { onEscape: () => emit('close') })
 
@@ -47,6 +58,16 @@ const commands = computed<CommandItem[]>(() => {
       shortcut: '⌘N',
       keywords: 'write toot compose thread',
       run: () => openCompose(),
+    },
+    {
+      id: 'refresh-feed',
+      label: 'Refresh feed',
+      group: 'Actions',
+      keywords: 'reload timeline pull refresh',
+      run: () => {
+        if (route.path !== '/') void router.push('/')
+        requestFeedRefresh()
+      },
     },
     {
       id: 'home',
@@ -82,6 +103,34 @@ const commands = computed<CommandItem[]>(() => {
       group: 'Navigation',
       shortcut: '⌘5',
       run: () => void router.push('/groups'),
+    },
+    {
+      id: 'profile',
+      label: 'Go to your profile',
+      group: 'Navigation',
+      keywords: 'me account',
+      run: () => {
+        const acct = instancesStore.currentUser?.acct
+        if (!acct) {
+          void router.push('/login')
+          return
+        }
+        void router.push({ path: '/profile', query: { user: acct } })
+      },
+    },
+    {
+      id: 'sign-in',
+      label: 'Sign in',
+      group: 'Navigation',
+      keywords: 'login log in account',
+      run: () => void router.push('/login'),
+    },
+    {
+      id: 'shortcuts',
+      label: 'Keyboard shortcuts',
+      group: 'Help',
+      keywords: 'keyboard shortcuts cheat sheet hotkeys',
+      run: () => showKeyboardShortcuts(),
     },
     {
       id: 'theme-toggle',
@@ -184,17 +233,24 @@ function onInputKeydown(e: KeyboardEvent) {
               class="cmdk-input"
               placeholder="Jump to page, setting, or action…"
               aria-label="Search commands"
+              role="combobox"
+              aria-autocomplete="list"
+              :aria-controls="listId"
+              :aria-expanded="filtered.length > 0"
+              :aria-activedescendant="activeOptionId"
               @keydown="onInputKeydown"
             >
             <kbd class="cmdk-kbd">Esc</kbd>
           </div>
 
-          <ul v-if="filtered.length" class="cmdk-list" role="listbox" aria-label="Commands">
+          <ul v-if="filtered.length" :id="listId" class="cmdk-list" role="listbox" aria-label="Commands">
             <li
               v-for="(item, idx) in filtered"
+              :id="`cmdk-option-${item.id}`"
               :key="item.id"
               role="option"
               :aria-selected="idx === activeIdx"
+              :tabindex="idx === activeIdx ? 0 : -1"
               class="cmdk-item"
               :class="{ 'cmdk-item--active': idx === activeIdx }"
               @mouseenter="activeIdx = idx"

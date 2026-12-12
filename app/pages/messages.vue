@@ -481,6 +481,14 @@ useHead(() => ({ title: pageTitle.value }))
         >
           {{ filterStatusText }}
         </p>
+        <div
+          v-if="searchQuery.trim() && !filteredConversations.length"
+          class="messages-filter-empty"
+        >
+          <button type="button" class="neo-btn neo-btn--ghost neo-btn--sm" @click="searchQuery = ''">
+            Clear search
+          </button>
+        </div>
 
         <div v-if="conversationsStore.hasMore" class="messages-more">
           <button

@@ -14,6 +14,9 @@ export interface BookmarkFolder {
 }
 
 export const BOOKMARK_FOLDERS_STORAGE_BASE = 'loomspace-bookmark-folders-v1'
+/** Cap total saved post ids across all folders on this device (quota safety). */
+const MAX_TOTAL_FOLDER_STATUS_IDS = 2500
+const MAX_IDS_PER_FOLDER = 500
 
 function storageKeyFor(accountId: string | null | undefined): string {
   return accountId ? `${BOOKMARK_FOLDERS_STORAGE_BASE}:${accountId}` : BOOKMARK_FOLDERS_STORAGE_BASE
@@ -33,6 +36,10 @@ function loadFolders(key: string): BookmarkFolder[] {
   } catch {
     return []
   }
+}
+
+function totalFolderStatusIds(list: BookmarkFolder[]): number {
+  return list.reduce((n, f) => n + f.statusIds.length, 0)
 }
 
 function saveFolders(key: string, list: BookmarkFolder[]) {
@@ -121,8 +128,9 @@ export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
       if (exists) {
         return { ...f, statusIds: f.statusIds.filter((s) => s !== statusId) }
       }
+      if (totalFolderStatusIds(folders.value) >= MAX_TOTAL_FOLDER_STATUS_IDS) return f
       added = true
-      return { ...f, statusIds: [statusId, ...f.statusIds].slice(0, 500) }
+      return { ...f, statusIds: [statusId, ...f.statusIds].slice(0, MAX_IDS_PER_FOLDER) }
     })
     persist()
     return added
@@ -134,6 +142,10 @@ export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
 
   const totalFolders = computed(() => folders.value.length)
 
+  function reloadFromStorage() {
+    loadForActiveAccount()
+  }
+
   return {
     folders,
     totalFolders,
@@ -142,5 +154,6 @@ export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
     deleteFolder,
     toggleStatusInFolder,
     foldersForStatus,
+    reloadFromStorage,
   }
 })

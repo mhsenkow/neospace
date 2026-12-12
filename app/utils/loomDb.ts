@@ -37,6 +37,7 @@ export interface KvRecord<T = unknown> {
 const DB_NAME = 'loomspace-cache'
 const DB_VERSION = 1
 const MAX_TIMELINE_SNAPSHOTS = 32
+const MAX_DRAFT_MEDIA_RECORDS = 40
 const TIMELINE_TTL_MS = 1000 * 60 * 60 * 24 * 3 // 3 days
 
 let dbPromise: Promise<IDBDatabase | null> | null = null
@@ -174,8 +175,17 @@ export async function readTimelineSnapshot<T>(key: string): Promise<T[] | null> 
   return snap.items
 }
 
+async function pruneDraftMediaStore(): Promise<void> {
+  const all = await idbGetAll<DraftMediaRecord>('draftMedia')
+  if (all.length <= MAX_DRAFT_MEDIA_RECORDS) return
+  all.sort((a, b) => a.updatedAt - b.updatedAt)
+  const toDrop = all.slice(0, all.length - MAX_DRAFT_MEDIA_RECORDS)
+  await Promise.all(toDrop.map((entry) => idbDelete('draftMedia', entry.key)))
+}
+
 export async function saveDraftMedia(record: Omit<DraftMediaRecord, 'updatedAt'>): Promise<void> {
   await idbPut('draftMedia', { ...record, updatedAt: Date.now() })
+  await pruneDraftMediaStore()
 }
 
 export async function listDraftMedia(draftId: string): Promise<DraftMediaRecord[]> {

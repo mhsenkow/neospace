@@ -53,8 +53,8 @@ self.addEventListener('push', (event) => {
       body,
       tag,
       renotify: true,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon: '/icons/icon-192-maskable.png',
+      badge: '/icons/icon-192-maskable.png',
       data: { url },
     }),
   )
@@ -98,7 +98,9 @@ self.addEventListener('pushsubscriptionchange', (event) => {
   )
 })
 
-// Background Sync: wake open clients to flush queued offline actions
+// Background Sync only reaches an open client — a fully closed PWA cannot flush
+// the offline queue until the user opens the app again (or reconnects online).
+// Periodic Background Sync (where supported) is registered from the client.
 self.addEventListener('sync', (event) => {
   if (event.tag !== 'loomspace-offline-queue') return
   event.waitUntil(

@@ -16,7 +16,9 @@
           "/messages",
           "/messages/*",
           "/notifications",
-          "/notifications/*"
+          "/notifications/*",
+          "/packs/*",
+          "/algorithms/*"
         ]
       }
     ]

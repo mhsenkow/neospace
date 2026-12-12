@@ -27,7 +27,12 @@ export function useExploreServers(opts: {
 
   const showToast = (msg: string) => toastStore.show({ message: msg, duration: 3200 })
 
-  const liveServer = ref<{ host: string; info: InstanceApiInfo | null; busy: boolean } | null>(null)
+  const liveServer = ref<{
+    host: string
+    info: InstanceApiInfo | null
+    busy: boolean
+    probeFailure?: 'unknown_host' | 'unreachable' | null
+  } | null>(null)
   let liveTimer: ReturnType<typeof setTimeout> | null = null
 
   const intent = computed(() => detectIntent(opts.query.value))
@@ -47,11 +52,12 @@ export function useExploreServers(opts: {
       liveServer.value = null
       return
     }
-    liveServer.value = { host, info: null, busy: true }
+    liveServer.value = { host, info: null, busy: true, probeFailure: null }
     liveTimer = setTimeout(async () => {
       const info = await instancesStore.fetchInstanceInfo(host).catch(() => null)
       if (liveHostCandidate.value !== host) return
-      liveServer.value = { host, info, busy: false }
+      const probeFailure = info ? null : instancesStore.instancePeekFailure(host)
+      liveServer.value = { host, info, busy: false, probeFailure }
     }, 450)
   })
 

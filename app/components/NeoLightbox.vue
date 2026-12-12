@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useOverlayStore } from '~/stores/overlay'
+import { useToastStore } from '~/stores/toast'
+import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
 import {
   blurhashPalette,
   focusToCssPercent,
   formatMegapixels,
   simplifyAspectRatio,
+  statusMediaShareUrl,
 } from '~/utils/mediaLoupe'
 
 const overlay = useOverlayStore()
+const toastStore = useToastStore()
+const route = useRoute()
+const router = useRouter()
+const prefersReducedMotion = usePrefersReducedMotion()
 const rootRef = ref<HTMLElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
 const isOpen = computed(() => overlay.lightbox.open)
@@ -39,6 +46,32 @@ const currentMediaType = computed(
 const isVideoSlide = computed(
   () => currentMediaType.value === 'video' || currentMediaType.value === 'gifv',
 )
+const viewerAriaLabel = computed(() => (isVideoSlide.value ? 'Video viewer' : 'Media viewer'))
+
+const currentSlideShareUrl = computed(() => {
+  if (!hasGallery.value) return null
+  const item = overlay.lightbox.items[overlay.lightbox.index]
+  return statusMediaShareUrl(overlay.lightbox.shareStatusUrl, item?.meta?.mediaId)
+})
+
+type RouteQuerySnapshot = Record<string, string | null | (string | null)[]>
+let routeQueryBeforeLightbox: RouteQuerySnapshot | null = null
+
+const syncSlideRouteQuery = () => {
+  if (!import.meta.client || !overlay.lightbox.open || !hasGallery.value) return
+  const item = overlay.lightbox.items[overlay.lightbox.index]
+  const mediaId = item?.meta?.mediaId
+  if (!mediaId) return
+  const nextQuery = { ...route.query, media: mediaId }
+  void router.replace({ query: nextQuery })
+}
+
+const restoreRouteQueryAfterLightbox = () => {
+  if (!import.meta.client || routeQueryBeforeLightbox === null) return
+  const snapshot = routeQueryBeforeLightbox
+  routeQueryBeforeLightbox = null
+  void router.replace({ query: snapshot })
+}
 
 watch(zenMode, (on) => {
   try {
@@ -58,6 +91,7 @@ const saveCurrent = async () => {
   if (!src) return
   try {
     const res = await fetch(src)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const blob = await res.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -69,7 +103,24 @@ const saveCurrent = async () => {
     a.remove()
     URL.revokeObjectURL(url)
   } catch {
-    openOriginal()
+    toastStore.show({
+      message: 'Couldn’t download this file — open the original instead',
+      kind: 'error',
+      actionLabel: 'Open',
+      onAction: openOriginal,
+      duration: 6000,
+    })
+  }
+}
+
+const copySlideLink = async () => {
+  const url = currentSlideShareUrl.value || overlay.lightbox.src
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    toastStore.show({ message: 'Link copied', duration: 2000 })
+  } catch {
+    toastStore.show({ message: 'Couldn’t copy link', kind: 'error' })
   }
 }
 
@@ -142,7 +193,7 @@ const zoomBy = (delta: number, clientX?: number, clientY?: number) => {
 }
 
 const onWheel = (e: WheelEvent) => {
-  if (!overlay.lightbox.open) return
+  if (!overlay.lightbox.open || isVideoSlide.value) return
   e.preventDefault()
   const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
   zoomBy(factor, e.clientX, e.clientY)
@@ -165,13 +216,13 @@ const onKeydown = (e: KeyboardEvent) => {
   } else if (e.key === 'ArrowRight') {
     e.preventDefault()
     overlay.lightboxStep(1)
-  } else if (e.key === '+' || e.key === '=') {
+  } else if (!isVideoSlide.value && (e.key === '+' || e.key === '=')) {
     e.preventDefault()
     zoomBy(1.25)
-  } else if (e.key === '-' || e.key === '_') {
+  } else if (!isVideoSlide.value && (e.key === '-' || e.key === '_')) {
     e.preventDefault()
     zoomBy(1 / 1.25)
-  } else if (e.key === '0') {
+  } else if (!isVideoSlide.value && e.key === '0') {
     e.preventDefault()
     resetTransform()
   } else if (e.key === 'i' || e.key === 'I') {
@@ -192,14 +243,30 @@ watch(
       window.addEventListener('keydown', onKeydown)
       showHud.value = false
       copiedNote.value = ''
+      if (hasGallery.value) {
+        routeQueryBeforeLightbox = { ...route.query }
+        syncSlideRouteQuery()
+      }
     } else {
       window.removeEventListener('keydown', onKeydown)
       resetTransform()
+      restoreRouteQueryAfterLightbox()
     }
   },
   { immediate: true },
 )
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
+
+watch(
+  () => [overlay.lightbox.open, overlay.lightbox.index, hasGallery.value] as const,
+  ([open]) => {
+    if (open && hasGallery.value) syncSlideRouteQuery()
+  },
+)
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+  restoreRouteQueryAfterLightbox()
+})
 
 /**
  * Touch: swipe left/right through the gallery, swipe down to dismiss.
@@ -246,6 +313,21 @@ const pointerMid = () => {
 
 const onPointerDown = (e: PointerEvent) => {
   if ((e.target as HTMLElement | null)?.closest('button, .neo-lightbox__alt, .neo-lightbox__hud, a')) {
+    return
+  }
+  if (isVideoSlide.value) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    drag.value = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      dx: 0,
+      dy: 0,
+      t0: Date.now(),
+      mode: 'swipe',
+      originPanX: 0,
+      originPanY: 0,
+    }
     return
   }
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -358,11 +440,17 @@ const onPointerEnd = (e: PointerEvent) => {
   if (horizontal && hasGallery.value && Math.abs(d.dx) >= SWIPE_STEP_PX) {
     overlay.lightboxStep(d.dx < 0 ? 1 : -1)
   } else if (!horizontal && (Math.abs(d.dy) >= SWIPE_CLOSE_PX || (Math.abs(d.dy) > 36 && vy >= SWIPE_FLING_VELOCITY))) {
+    if (prefersReducedMotion.value) {
+      suppressBackdropClick = true
+      overlay.closeLightbox()
+      return
+    }
     overlay.closeLightbox()
   }
 }
 
 const onDblClick = (e: MouseEvent) => {
+  if (isVideoSlide.value) return
   if ((e.target as HTMLElement | null)?.closest('button, .neo-lightbox__alt, .neo-lightbox__hud, a')) {
     return
   }
@@ -374,7 +462,12 @@ const onDblClick = (e: MouseEvent) => {
 const imgStyle = computed(() => {
   const transform = `translate(${panX.value}px, ${panY.value}px) scale(${scale.value})`
   const d = drag.value
-  if (!d || d.mode !== 'swipe' || isZoomed.value) {
+  if (
+  prefersReducedMotion.value ||
+    !d ||
+    d.mode !== 'swipe' ||
+    isZoomed.value
+  ) {
     return {
       transform,
       transition: pinch.value || (d && d.mode === 'pan') ? 'none' : undefined,
@@ -460,7 +553,7 @@ const onImgLoad = (e: Event) => {
       :style="lightboxBackdropStyle"
       role="dialog"
       aria-modal="true"
-      aria-label="Image viewer"
+      :aria-label="viewerAriaLabel"
       @click="onBackdropClick"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
@@ -484,7 +577,7 @@ const onImgLoad = (e: Event) => {
         v-if="hasGallery && !isZoomed"
         type="button"
         class="neo-btn neo-btn--ghost neo-lightbox__nav neo-lightbox__nav--prev"
-        aria-label="Previous image"
+        aria-label="Previous media"
         @click="overlay.lightboxStep(-1)"
       >
         ‹
@@ -552,17 +645,22 @@ const onImgLoad = (e: Event) => {
         v-if="hasGallery && !isZoomed"
         type="button"
         class="neo-btn neo-btn--ghost neo-lightbox__nav neo-lightbox__nav--next"
-        aria-label="Next image"
+        aria-label="Next media"
         @click="overlay.lightboxStep(1)"
       >
         ›
       </button>
 
-      <div class="neo-lightbox__tools" role="toolbar" aria-label="Image tools">
+      <div
+        class="neo-lightbox__tools"
+        role="toolbar"
+        :aria-label="isVideoSlide ? 'Video tools' : 'Media tools'"
+      >
         <button
           type="button"
           class="neo-lightbox__tool"
           :aria-pressed="zenMode"
+          :aria-label="zenMode ? 'Show controls' : 'Clear display'"
           :title="zenMode ? 'Show controls' : 'Clear display'"
           @click.stop="zenMode = !zenMode"
         >
@@ -577,21 +675,32 @@ const onImgLoad = (e: Event) => {
         >
           Info
         </button>
-        <button type="button" class="neo-lightbox__tool" aria-label="Zoom out" @click="zoomBy(1 / 1.25)">
-          −
-        </button>
-        <span class="neo-lightbox__zoom-label" aria-live="polite">{{ zoomLabel }}</span>
-        <button type="button" class="neo-lightbox__tool" aria-label="Zoom in" @click="zoomBy(1.25)">
-          +
-        </button>
+        <template v-if="!isVideoSlide">
+          <button type="button" class="neo-lightbox__tool" aria-label="Zoom out" @click="zoomBy(1 / 1.25)">
+            −
+          </button>
+          <span class="neo-lightbox__zoom-label" aria-live="polite">{{ zoomLabel }}</span>
+          <button type="button" class="neo-lightbox__tool" aria-label="Zoom in" @click="zoomBy(1.25)">
+            +
+          </button>
+          <button
+            type="button"
+            class="neo-lightbox__tool"
+            :disabled="!isZoomed"
+            aria-label="Reset zoom"
+            @click="resetTransform"
+          >
+            Reset
+          </button>
+        </template>
         <button
+          v-if="hasGallery && currentSlideShareUrl"
           type="button"
           class="neo-lightbox__tool"
-          :disabled="!isZoomed"
-          aria-label="Reset zoom"
-          @click="resetTransform"
+          aria-label="Copy link to current media"
+          @click.stop="copySlideLink"
         >
-          Reset
+          Share
         </button>
         <button type="button" class="neo-lightbox__tool" aria-label="Open in new tab" @click.stop="openOriginal">
           Open
@@ -1061,6 +1170,12 @@ const onImgLoad = (e: Event) => {
   // Keep clear of the zoom tools on the right
   .neo-lightbox:has(.neo-lightbox__tools) & {
     bottom: max(3.5rem, calc(env(safe-area-inset-bottom) + 3rem));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neo-lightbox__stage {
+    transition: none;
   }
 }
 

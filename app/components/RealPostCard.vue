@@ -72,6 +72,7 @@ import { extractQuoteInfo, canQuoteStatus, type QuotePreview, type StatusWithQuo
 import { fetchStatusHistory, type StatusEditRevision } from '~/utils/statusHistory'
 import { extractPrimaryTopicTag } from '~/utils/topicTag'
 import { buildPostShareActions } from '~/utils/postShareActions'
+import { READER_PLAIN_TEXT_THRESHOLD } from '~/composables/useReaderMode'
 import { useBookmarkFoldersStore } from '~/stores/bookmarkFolders'
 import { triggerHaptic } from '~/utils/nativeCapabilities'
 
@@ -104,17 +105,23 @@ interface Props {
    * `top` connects into this card, `bottom` continues below, `both` does both.
    */
   threadConnect?: 'none' | 'top' | 'bottom' | 'both'
+  /** From threadBundle: show “Show full thread (N)” on the visible tail */
+  hiddenTailCount?: number
   /** Thread focus post — show the whole body, no See more clamp */
   forceExpanded?: boolean
   /** Board column this card belongs to. Avatar taps peek in-column when the board has more than one column. */
   columnId?: string
+  /** LCP hint for above-the-fold avatars in a column */
+  avatarHighPriority?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   hideInlineReply: false,
   variant: 'flow',
   threadConnect: 'none',
+  hiddenTailCount: 0,
   forceExpanded: false,
+  avatarHighPriority: false,
 })
 const emit = defineEmits<{
   replied: [status: mastodon.v1.Status]
@@ -717,6 +724,16 @@ const rebloggerProfileTo = computed(() => {
 
 const formatNumber = formatCompactCount
 
+const threadTeaserAriaLabel = computed(() => {
+  if (engagementSummary.value) return `View thread, ${engagementSummary.value}`
+  const n = displayStatus.value.repliesCount || 0
+  if (n === 1) return 'View thread with 1 reply'
+  if (n > 0) return `View thread with ${formatNumber(n)} replies`
+  return 'View thread'
+})
+
+const translateLiveStatus = ref('')
+
 const requireAuth = () => {
   if (canInteract.value) return true
   router.push('/login')
@@ -974,6 +991,23 @@ const onShareSelect = async (id: string) => {
 }
 
 const bookmarkFoldersStore = useBookmarkFoldersStore()
+const {
+  scheduleOpen: scheduleAvatarHover,
+  scheduleClose: scheduleAvatarHoverClose,
+  onAuthorFocus: onAvatarAuthorFocus,
+  onAuthorBlur: onAvatarAuthorBlur,
+} = useProfileHoverCard()
+
+const onAvatarHoverEnter = (e: PointerEvent) => {
+  if (isRssItem.value) return
+  scheduleAvatarHover(displayStatus.value.account, e.currentTarget as HTMLElement)
+}
+const onAvatarHoverLeave = () => scheduleAvatarHoverClose()
+const onAvatarFocus = (e: FocusEvent) => {
+  if (isRssItem.value) return
+  onAvatarAuthorFocus(displayStatus.value.account, e.currentTarget as HTMLElement)
+}
+const onAvatarBlur = () => onAvatarAuthorBlur()
 
 const openReaderView = () => {
   const plain = stripHtml(displayStatus.value.content || '')
@@ -1500,6 +1534,7 @@ const handleTranslate = async () => {
     return
   }
   isTranslating.value = true
+  translateLiveStatus.value = 'Translating post…'
   try {
     const creds = { ...activeCredentials(), lang: settingsStore.defaultLanguage }
     const result = await fetchStatusTranslation(displayStatus.value.id, creds)
@@ -1517,8 +1552,12 @@ const handleTranslate = async () => {
     }
     showTranslation.value = true
     contentExpanded.value = true
+    translateLiveStatus.value = translationFrom.value
+      ? `Translation shown (from ${translationFrom.value})`
+      : 'Translation shown'
   } catch (e) {
     logError('translate failed:', e)
+    translateLiveStatus.value = 'Translation failed'
     toastStore.show({ message: 'Couldn’t translate this post', kind: 'error' })
   } finally {
     isTranslating.value = false
@@ -1656,7 +1695,12 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   const index = gallery.findIndex((m) => m.id === media.id)
   const current = items[index]
   if (!current) return
-  overlayStore.openLightbox({ ...current, items, index })
+  overlayStore.openLightbox({
+    ...current,
+    items,
+    index,
+    shareStatusUrl: statusUrl.value || undefined,
+  })
 }
 
 </script>
@@ -1726,6 +1770,10 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             type="button"
             class="status-avatar-link"
             :aria-label="`View profile of ${displayStatus.account.displayName || displayStatus.account.username} (${accountHandle})`"
+            @pointerenter="onAvatarHoverEnter"
+            @pointerleave="onAvatarHoverLeave"
+            @focus="onAvatarFocus"
+            @blur="onAvatarBlur"
             @click="openProfile(displayStatus.account.acct, $event)"
           >
             <img
@@ -1733,6 +1781,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
               :src="displayStatus.account.avatar"
               alt=""
               class="status-avatar"
+              :fetchpriority="avatarHighPriority ? 'high' : undefined"
               loading="lazy"
               decoding="async"
               @error="avatarFailed = true"
@@ -1750,6 +1799,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             <img
               v-if="displayStatus.account.avatar && !avatarFailed"
               :src="displayStatus.account.avatar"
+              :fetchpriority="avatarHighPriority ? 'high' : undefined"
               alt=""
               class="status-avatar"
               loading="lazy"
@@ -1846,10 +1896,12 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           type="button"
           class="status-translate"
           :disabled="isTranslating"
+          :aria-busy="isTranslating"
           @click.stop="handleTranslate"
         >
           {{ isTranslating ? 'Translating…' : 'Translate' }}
         </button>
+        <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ translateLiveStatus }}</span>
 
         <div v-if="topicTags.length" class="status-topics">
           <button
@@ -1991,6 +2043,24 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             :voting="isVoting"
             @vote="handleVote"
           />
+
+          <button
+            v-if="hiddenTailCount > 0 && !isFlip"
+            type="button"
+            class="status-thread-tail"
+            @click.stop="openThread()"
+          >
+            Show full thread ({{ hiddenTailCount }})
+          </button>
+
+          <button
+            v-if="!isRssItem && !isFlip && stripHtml(displayStatus.content || '').length > READER_PLAIN_TEXT_THRESHOLD"
+            type="button"
+            class="status-reader-inline"
+            @click.stop="openReaderView"
+          >
+            Reader view
+          </button>
         </template>
 
         <!-- RSS items get a dedicated 1-tap Reader + Open + Share bar instead of disabled Mastodon actions -->
@@ -2043,6 +2113,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           <button
             type="button"
             class="status-thread-preview"
+            :aria-label="threadTeaserAriaLabel"
             @click="viewThread"
           >
             <span class="thread-preview-text">
@@ -3226,6 +3297,28 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   }
 }
 
+.status-thread-tail,
+.status-reader-inline {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.55rem;
+  margin-right: 0.5rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--neo-border);
+  background: transparent;
+  color: var(--neo-text-secondary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--neo-text);
+    border-color: var(--neo-text-muted);
+  }
+}
+
 .status-rss-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3250,11 +3343,24 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   border-radius: 999px;
   border: 1px solid var(--neo-border);
   background: transparent;
-  color: var(--neo-text-secondary);
+  color: var(--neo-text-primary);
   font-size: 0.78rem;
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
+
+  &--primary {
+    background: var(--neo-accent);
+    border-color: var(--neo-accent);
+    color: var(--neo-accent-contrast, #fff);
+    font-weight: 650;
+
+    &:hover {
+      filter: brightness(1.05);
+      color: var(--neo-accent-contrast, #fff);
+      border-color: var(--neo-accent);
+    }
+  }
 
   &:hover {
     color: var(--neo-text);

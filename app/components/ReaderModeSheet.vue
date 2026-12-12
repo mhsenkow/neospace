@@ -13,6 +13,20 @@ const progress = ref(0)
 const isOpen = computed(() => Boolean(article.value))
 useFocusTrap(panelEl, isOpen, { onEscape: closeReader })
 
+const originalHost = computed(() => {
+  const url = article.value?.sourceUrl
+  if (!url) return ''
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+})
+
+const originalAriaLabel = computed(() =>
+  originalHost.value ? `Open original post on ${originalHost.value}` : 'Open original post',
+)
+
 function onScroll() {
   const el = bodyEl.value
   if (!el) return
@@ -38,7 +52,14 @@ watch(article, () => {
           aria-label="Reader view"
           tabindex="-1"
         >
-          <div class="reader-progress" aria-hidden="true">
+          <div
+            class="reader-progress"
+            role="progressbar"
+            aria-label="Reading progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="progress"
+          >
             <span class="reader-progress__bar" :style="{ width: `${progress}%` }" />
           </div>
 
@@ -59,6 +80,7 @@ watch(article, () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 class="reader-btn"
+                :aria-label="originalAriaLabel"
               >
                 Original ↗
               </a>

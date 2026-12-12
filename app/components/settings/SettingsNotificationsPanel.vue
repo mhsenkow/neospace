@@ -3,17 +3,43 @@ import { useSettingsStore } from '~/stores/settings'
 import { useInstancesStore } from '~/stores/instances'
 import { useToastStore } from '~/stores/toast'
 import type { SettingsTopic } from '~/utils/serverCapabilities'
-import { useWebPush } from '~/composables/useWebPush'
+import { useWebPush, type PushAlertPrefs } from '~/composables/useWebPush'
 import { isNativeShell } from '~/utils/nativeShell'
 
 const settingsStore = useSettingsStore()
 const instancesStore = useInstancesStore()
 const toastStore = useToastStore()
 const serverLink = (topic: SettingsTopic) => instancesStore.serverSettingsLink(topic)
-const { supported, enabled, busy, error, enable, disable, refreshSupport } = useWebPush()
+const {
+  supported,
+  enabled,
+  busy,
+  error,
+  alertPrefs,
+  enable,
+  disable,
+  refreshSupport,
+  updateAlertPrefs,
+} = useWebPush()
 const nativeShell = isNativeShell()
 
+const alertRows: { key: keyof PushAlertPrefs; label: string }[] = [
+  { key: 'mention', label: 'Mentions & replies' },
+  { key: 'follow', label: 'New followers' },
+  { key: 'favourite', label: 'Likes' },
+  { key: 'reblog', label: 'Reposts' },
+  { key: 'poll', label: 'Polls' },
+  { key: 'status', label: 'New posts from people you follow' },
+  { key: 'update', label: 'Post edits' },
+]
+
 onMounted(() => refreshSupport())
+
+const toggleAlert = async (key: keyof PushAlertPrefs) => {
+  const next = !alertPrefs.value[key]
+  const ok = await updateAlertPrefs({ [key]: next })
+  if (!ok && error.value) toastStore.show({ message: error.value, duration: 4200 })
+}
 
 const togglePush = async () => {
   const ok = enabled.value ? await disable() : await enable()
@@ -55,6 +81,23 @@ const togglePush = async () => {
         {{ busy ? 'Working…' : enabled ? 'Turn off Activity push' : 'Enable Activity push' }}
       </button>
       <p v-if="error" class="settings-hint settings-hint--warn">{{ error }}</p>
+
+      <fieldset v-if="enabled" class="settings-push-alerts">
+        <legend class="settings-push-alerts__legend">Push alerts</legend>
+        <label
+          v-for="row in alertRows"
+          :key="row.key"
+          class="settings-push-alerts__row"
+        >
+          <input
+            type="checkbox"
+            :checked="alertPrefs[row.key]"
+            :disabled="busy"
+            @change="toggleAlert(row.key)"
+          >
+          <span>{{ row.label }}</span>
+        </label>
+      </fieldset>
     </div>
     <div
       v-else-if="instancesStore.hasAuthenticatedInstance && !supported"
@@ -92,4 +135,33 @@ const togglePush = async () => {
     </div>
   </section>
 </template>
+
+<style scoped lang="scss">
+.settings-push-alerts {
+  margin: 0.85rem 0 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.settings-push-alerts__legend {
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--neo-text-muted);
+}
+
+.settings-push-alerts__row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.875rem;
+  color: var(--neo-text-primary);
+  cursor: pointer;
+}
+</style>
 

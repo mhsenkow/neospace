@@ -78,6 +78,13 @@ function writeQueue(items: OfflineQueueItem[]) {
   }
 }
 
+/** Drop queued actions for one account when they sign out. */
+export function pruneOfflineQueueForInstance(instanceId: string) {
+  if (!instanceId || !import.meta.client) return
+  const next = readQueue().filter((i) => i.instanceId !== instanceId)
+  writeQueue(next)
+}
+
 export function _resetOfflineQueueForTest() {
   onlineListenerBound = false
   hydratedOnce = false
@@ -120,8 +127,19 @@ export function useOfflineQueue() {
         .then((reg) => {
           const syncReg = reg as ServiceWorkerRegistration & {
             sync?: { register: (tag: string) => Promise<void> }
+            periodicSync?: { register: (tag: string, opts: { minInterval: number }) => Promise<void> }
           }
-          return syncReg.sync?.register('loomspace-offline-queue')
+          const jobs = [syncReg.sync?.register('loomspace-offline-queue')]
+          // Best-effort: periodic sync can nudge a flush when the PWA is installed
+          // and the browser grants permission — still requires eventual client wake.
+          if (syncReg.periodicSync) {
+            jobs.push(
+              syncReg.periodicSync
+                .register('loomspace-offline-queue', { minInterval: 12 * 60 * 60 * 1000 })
+                .catch(() => undefined),
+            )
+          }
+          return Promise.all(jobs)
         })
         .catch(() => {})
     }

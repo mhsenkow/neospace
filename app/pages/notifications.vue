@@ -12,6 +12,7 @@ import { notifHasActor, notifIconName, notifLabel } from '~/utils/notifHelpers'
 import { groupActorLabel } from '~/utils/notifGroup'
 import { getMainScroller } from '~/utils/pageScroll'
 import { useMobileViewport } from '~/composables/useBreakpoint'
+import { useFeedWindow } from '~/composables/useFeedWindow'
 import type { NeoIconName } from '~/utils/neoIcons'
 
 const notificationsStore = useNotificationsStore()
@@ -132,6 +133,41 @@ const visibleGroups = computed(() =>
 const filteredNotifCount = computed(() =>
   visibleGroups.value.reduce((n, g) => n + (filteredGrouped.value[g]?.length || 0), 0)
 )
+
+const notifGroupEntries = computed(() =>
+  visibleGroups.value.map((label) => ({
+    key: label,
+    label,
+    items: filteredGrouped.value[label] || [],
+  })),
+)
+
+const {
+  range: notifWindowRange,
+  visibleItems: windowedNotifGroups,
+  onContainerScroll: onNotifWindowScroll,
+} = useFeedWindow(notifGroupEntries, {
+  threshold: 24,
+  overscan: 2,
+  estimatedHeight: 360,
+})
+
+const bindNotifScroll = () => {
+  const el = getMainScroller()
+  if (!el) return
+  el.addEventListener('scroll', onNotifScrollPassive, { passive: true })
+  onNotifWindowScroll(el)
+}
+
+const onNotifScrollPassive = () => {
+  onNotifWindowScroll(getMainScroller())
+}
+
+const unbindNotifScroll = () => {
+  const el = getMainScroller()
+  if (!el) return
+  el.removeEventListener('scroll', onNotifScrollPassive)
+}
 
 const searchStatusText = computed(() => {
   const q = findQuery.value.trim()
@@ -400,8 +436,10 @@ onMounted(async () => {
   await instancesStore.initialize()
   if (canView.value) {
     await notificationsStore.fetchNotifications(true)
+    await scrollToHashNotif()
   }
   bindLoadObserver(loadTrigger.value)
+  bindNotifScroll()
 })
 
 watch(loadTrigger, (el) => {
@@ -426,6 +464,7 @@ watch(canView, async (ok) => {
 
 onBeforeUnmount(() => {
   disposed = true
+  unbindNotifScroll()
   observer?.disconnect()
   observer = null
   // Leaving the page does NOT mark anything read — hidden/filtered rows keep their unread
@@ -435,6 +474,38 @@ onBeforeUnmount(() => {
 const goHome = () => {
   void router.push('/')
 }
+
+const hashNotifId = computed(() => {
+  const raw = route.hash?.replace(/^#/, '').trim()
+  if (!raw) return null
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+})
+
+const scrollToHashNotif = async () => {
+  const target = hashNotifId.value
+  if (!target || !canView.value) return
+  const row = notificationsStore.notifications.find((n) => n.id === target)
+  if (!row) {
+    if (notificationsStore.hasMore && !notificationsStore.isLoadingMore) {
+      notificationsStore.loadMore()
+    }
+    return
+  }
+  await nextTick()
+  const el = document.getElementById(`notif-${target}`)
+  el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+
+watch(hashNotifId, () => void scrollToHashNotif(), { flush: 'post' })
+
+watch(
+  () => notificationsStore.notifications.length,
+  () => void scrollToHashNotif(),
+)
 
 const chromeTitle = computed(() => {
   const n = notificationsStore.unreadCount
@@ -600,20 +671,32 @@ const chromeTitle = computed(() => {
         <div class="notif-empty__icon"><NeoIcon name="search" :size="32" :stroke="1.5" /></div>
         <h2 class="notif-empty__title">No matches</h2>
         <p class="notif-empty__desc">Nothing in loaded activity matches “{{ findQuery.trim() }}”.</p>
+        <button type="button" class="neo-btn neo-btn--ghost neo-btn--sm notif-empty__cta" @click="searchQuery = ''">
+          Clear search
+        </button>
       </div>
 
       <!-- Notification list, grouped by time -->
       <div v-else class="notif-list">
-        <div v-for="group in visibleGroups" :key="group" class="notif-group">
-          <h2 class="notif-group__label">{{ group }}</h2>
+        <div
+          v-if="notifWindowRange.topSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${notifWindowRange.topSpacerPx}px` }"
+        />
+        <div v-for="entry in windowedNotifGroups" :key="entry.item.key" class="notif-group">
+          <h2 class="notif-group__label">{{ entry.item.label }}</h2>
           <div class="notif-group__items">
             <article
-              v-for="notif in filteredGrouped[group]"
+              v-for="notif in entry.item.items"
+              :id="`notif-${notif.id}`"
               :key="notif._key"
               class="notif-item"
               :class="[
                 'notif-item--' + notif.type,
-                { 'notif-item--unread': notificationsStore.isUnread(notif) },
+                {
+                  'notif-item--unread': notificationsStore.isUnread(notif),
+                  'notif-item--hash-focus': hashNotifId === notif.id,
+                },
               ]"
             >
               <div class="notif-item__type-badge" aria-hidden="true">
@@ -766,6 +849,12 @@ const chromeTitle = computed(() => {
             </article>
           </div>
         </div>
+
+        <div
+          v-if="notifWindowRange.bottomSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${notifWindowRange.bottomSpacerPx}px` }"
+        />
 
         <!-- Load more trigger -->
         <div
@@ -1234,6 +1323,11 @@ const chromeTitle = computed(() => {
   &--unread {
     border-left-color: var(--neo-accent);
     background: color-mix(in srgb, var(--neo-accent) 6%, transparent);
+  }
+
+  &--hash-focus {
+    outline: 2px solid color-mix(in srgb, var(--neo-accent) 55%, transparent);
+    outline-offset: -2px;
   }
 
   /* Non-color unread cue (border/tint alone isn't enough) */
