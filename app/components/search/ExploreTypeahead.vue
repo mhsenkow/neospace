@@ -366,7 +366,7 @@ defineExpose({ onKeydown, visible, rows })
       </div>
       <div v-if="row.kind === 'server'" class="explore-typeahead__actions">
         <button type="button" class="explore-typeahead__btn" @mousedown.prevent="addServerColumn(row.host, $event)">
-          Add column
+          Add feed
         </button>
       </div>
       <div v-else-if="row.kind === 'handle' && row.account" class="explore-typeahead__actions">

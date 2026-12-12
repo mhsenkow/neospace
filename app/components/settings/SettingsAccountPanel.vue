@@ -20,6 +20,8 @@ import {
   parseWorkspaceBackup,
 } from '~/utils/workspaceBackup'
 import { buildOpml } from '~/utils/opml'
+import { mapErrorToMessage } from '~/utils/friendlyError'
+import { storageQuotaMessage } from '~/utils/storageQuota'
 
 const settingsStore = useSettingsStore()
 const instancesStore = useInstancesStore()
@@ -161,7 +163,7 @@ async function importWorkspaceBackup(event: Event) {
     if (file.size > 2 * 1024 * 1024) throw new Error('Backup file exceeds 2 MB limit')
     const parsed = parseWorkspaceBackup(await file.text())
     if (!parsed) throw new Error('Invalid LoomSpace workspace backup')
-    const { restored } = applyWorkspaceBackup(parsed)
+    const { restored, failed } = applyWorkspaceBackup(parsed)
     if (parsed.appearance) {
       settingsStore.importAppearanceJson(JSON.stringify(parsed.appearance))
     }
@@ -171,15 +173,23 @@ async function importWorkspaceBackup(event: Event) {
     ;(algorithmsStore as { hydrated?: boolean }).hydrated = false
     algorithmsStore.hydrate()
     useBookmarkFoldersStore().reloadFromStorage()
-    toastStore.show({
-      message: restored.length
-        ? `Workspace restored (${restored.join(', ')})`
-        : 'Workspace backup restored',
-      duration: 3200,
-    })
+    if (failed.length) {
+      toastStore.show({
+        message: storageQuotaMessage(`workspace (${failed.join(', ')})`),
+        kind: 'error',
+        duration: 5200,
+      })
+    } else if (restored.length) {
+      toastStore.show({
+        message: `Workspace restored (${restored.join(', ')})`,
+        duration: 3200,
+      })
+    } else {
+      toastStore.show({ message: 'Workspace backup restored', duration: 3200 })
+    }
   } catch (e) {
     toastStore.show({
-      message: e instanceof Error ? e.message : 'Could not import workspace backup',
+      message: mapErrorToMessage(e).detail || 'Could not import workspace backup',
       kind: 'error',
     })
   } finally {
@@ -380,6 +390,8 @@ function exportRssOpml() {
           @change="importWorkspaceBackup"
         />
       </div>
+
+      <SettingsOfflineQueue />
 
       <div class="settings-divider" />
 

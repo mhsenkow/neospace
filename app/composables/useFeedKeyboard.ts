@@ -39,7 +39,18 @@ function visibleBand(el: HTMLElement): { top: number; bottom: number } {
   return band
 }
 
-export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
+export type FeedKeyboardOptions = {
+  /** Logical row count (includes off-window virtualized rows) */
+  totalCount?: Ref<number>
+  getFocusIndex?: () => number
+  /** Move focus to a feed row by absolute index */
+  focusAt?: (index: number) => void
+}
+
+export function useFeedKeyboard(
+  root: Ref<HTMLElement | null | undefined>,
+  options?: FeedKeyboardOptions,
+) {
   const onKeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
     if (e.isComposing || e.keyCode === 229) return
@@ -51,21 +62,50 @@ export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
     const active = document.activeElement
     if (active !== el && !(active instanceof Node && el.contains(active))) return
 
-    const cards = Array.from(el.querySelectorAll<HTMLElement>('.status-card'))
-    if (!cards.length) return
+    const total = options?.totalCount?.value ?? 0
+    const useLogicalNav = Boolean(options?.focusAt && total > 0)
+    const cards = useLogicalNav
+      ? []
+      : Array.from(el.querySelectorAll<HTMLElement>('.status-card'))
+    if (!useLogicalNav && !cards.length) return
 
     // Caps Lock reports uppercase letters; shortcuts shouldn't silently stop working
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (e.shiftKey && key.length === 1) return
 
     const idx = cards.findIndex((c) => c === active || c.contains(active as Node))
+    const logicalIdx = options?.getFocusIndex?.() ?? -1
 
     if (key === 'j' || key === 'k' || key === 'PageDown' || key === 'PageUp') {
       e.preventDefault()
       const jump = key === 'PageDown' || key === 'PageUp' ? 5 : 1
+      if (useLogicalNav && options?.focusAt) {
+        let next: number
+        if (logicalIdx < 0) {
+          const band = visibleBand(el)
+          const mounted = Array.from(el.querySelectorAll<HTMLElement>('.status-card'))
+          const visible = firstVisibleCardIndex(
+            mounted.map((c) => c.getBoundingClientRect()),
+            band.top,
+            band.bottom,
+          )
+          const base =
+            visible >= 0 ? parseInt(mounted[visible]?.getAttribute('aria-posinset') || '1', 10) - 1 : 0
+          next =
+            key === 'j' || key === 'PageDown'
+              ? Math.min(base + jump, total - 1)
+              : Math.max(base - jump, 0)
+        } else {
+          next =
+            key === 'j' || key === 'PageDown'
+              ? Math.min(logicalIdx + jump, total - 1)
+              : Math.max(logicalIdx <= 0 ? 0 : logicalIdx - jump, 0)
+        }
+        options.focusAt(next)
+        return
+      }
       let next: number
       if (idx < 0) {
-        // Nothing focused yet: start at the first card actually on screen, not card 0
         const band = visibleBand(el)
         next = firstVisibleCardIndex(
           cards.map((c) => c.getBoundingClientRect()),
@@ -85,8 +125,13 @@ export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
       return
     }
 
-    if (idx >= 0 && (key === 'l' || key === 'b' || key === 'r')) {
-      const card = cards[idx]
+    const actionIdx = useLogicalNav ? logicalIdx : idx
+    if (actionIdx >= 0 && (key === 'l' || key === 'b' || key === 'r')) {
+      const card = useLogicalNav
+        ? el.querySelector<HTMLElement>(`.status-card[aria-posinset="${actionIdx + 1}"]`) ||
+          el.querySelector<HTMLElement>('.status-card:focus-within') ||
+          el.querySelector<HTMLElement>('.status-card')
+        : cards[actionIdx]
       const selector =
         key === 'l'
           ? 'button[aria-label*="Like" i], button[aria-label*="Unlike" i], button[aria-label*="Favourite" i]'
@@ -94,7 +139,7 @@ export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
             ? 'button[aria-label*="Boost" i], button[aria-label*="Repost" i]'
             : 'button[aria-label*="Reply" i]'
       const btn = card?.querySelector<HTMLButtonElement>(selector)
-      if (btn && !btn.disabled) {
+      if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
         e.preventDefault()
         btn.click()
         return
@@ -102,10 +147,12 @@ export function useFeedKeyboard(root: Ref<HTMLElement | null | undefined>) {
     }
 
     if (e.key === 'Enter' || key === 'o') {
-      if (idx < 0) return
-      const card = cards[idx]
-      // Enter only from the card itself — Enter on Like / Reply / links / CW
-      // summary inside the card must run that control, not open the thread.
+      const threadIdx = useLogicalNav ? logicalIdx : idx
+      if (threadIdx < 0) return
+      const card = useLogicalNav
+        ? el.querySelector<HTMLElement>(`.status-card[aria-posinset="${threadIdx + 1}"]`) ||
+          cards[0]
+        : cards[threadIdx]
       if (e.key === 'Enter' && active !== card) return
       const link =
         card?.querySelector<HTMLAnchorElement>('a[href*="/status/"]') ||

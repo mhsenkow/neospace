@@ -24,8 +24,8 @@ import { useMastodonLists } from '~/composables/useMastodonLists'
 import { SUITE_TOOLS_MAP, type SuiteTool } from '~/utils/suiteCatalog'
 import type { NeoIconName } from '~/utils/neoIcons'
 import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
-import { isNativeShell } from '~/utils/nativeShell'
-import { useToastStore } from '~/stores/toast'
+import { usePackShare } from '~/composables/usePackShare'
+import { promptRssFeedUrl } from '~/composables/useRssFeedPrompt'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -77,55 +77,34 @@ const switchPackFromDrawer = (packId: string) => {
   closeMobileMenu()
 }
 
-const createPackFromDrawer = () => {
-  const name = window.prompt('Name this pack', `Pack ${columnsStore.packs.length + 1}`)
-  if (name === null) return
-  const id = columnsStore.createPack(name.trim() || undefined)
-  if (!id) {
-    // board full of packs
-    return
-  }
+const {
+  createPack: createPackCore,
+  renameActivePack: renameActivePackCore,
+  duplicateActivePack: duplicateActivePackCore,
+  deleteActivePack: deleteActivePackCore,
+  shareActivePack: shareActivePackCore,
+} = usePackShare()
+
+const createPackFromDrawer = async () => {
+  await createPackCore()
   closeMobileMenu()
 }
 
 const shareActivePackFromDrawer = async () => {
   closeMobileMenu()
-  const pack = columnsStore.activePack
-  if (!pack) return
-  const { encodePackShare, buildPackShareUrl } = await import('~/utils/packs')
-  const { useAlgorithmsStore } = await import('~/stores/algorithms')
-  const { useToastStore } = await import('~/stores/toast')
-  const algorithms = useAlgorithmsStore()
-  algorithms.hydrate()
-  const active = instancesStore.activeAccount
-  const encoded = encodePackShare(pack, {
-    authorAcct: active?.user?.acct,
-    authorName: active?.user?.displayName || active?.user?.username,
-    algorithms: algorithms.allRecipes,
-  })
-  const url = buildPackShareUrl(window.location.origin, encoded)
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: pack.name, url, text: `LoomSpace pack: ${pack.name}` })
-      return
-    }
-  } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') return
-  }
-  try {
-    await navigator.clipboard.writeText(url)
-    useToastStore().show({ message: 'Pack link copied' })
-  } catch {
-    useToastStore().show({ message: 'Couldn’t copy pack link' })
-  }
+  await shareActivePackCore()
 }
 
-const renameActivePackFromDrawer = () => {
-  const pack = columnsStore.activePack
-  if (!pack) return
-  const name = window.prompt('Rename pack', pack.name)
-  if (name === null) return
-  columnsStore.renamePack(pack.id, name)
+const renameActivePackFromDrawer = async () => {
+  await renameActivePackCore()
+}
+
+const duplicateActivePackFromDrawer = () => {
+  duplicateActivePackCore()
+}
+
+const deleteActivePackFromDrawer = async () => {
+  await deleteActivePackCore()
 }
 
 const unusedStarters = computed(() => {
@@ -267,16 +246,8 @@ const openListFromDrawer = async (listId: string, title: string) => {
 
 const addRssFromDrawer = async () => {
   closeMobileMenu()
-  const raw = window.prompt(
-    'Paste an RSS or Atom feed URL\n(e.g. https://example.com/feed.xml or https://mastodon.social/@user.rss)',
-  )
-  if (!raw) return
-  const url = raw.trim()
-  if (!/^https?:\/\//i.test(url)) return
-  if (isNativeShell() && /^http:\/\//i.test(url)) {
-    useToastStore().show({ message: 'On iOS, feed URLs must use https://' })
-    return
-  }
+  const url = await promptRssFeedUrl()
+  if (!url) return
   await openBoardFeed('rss', url)
   columnsStore.openRssColumn(url)
 }
@@ -346,6 +317,10 @@ const onDrawerPointerMove = (e: PointerEvent) => {
   }
   drawerDragX.value = dx
 }
+
+onMounted(() => {
+  algorithmsStore.hydrate()
+})
 
 const finishDrawerSwipe = (e: PointerEvent) => {
   if (drawerSwipePointer !== e.pointerId) return
@@ -491,8 +466,24 @@ useFocusTrap(mobileSidebarRef, open, {
             <button type="button" class="mobile-sidebar__action" @click="renameActivePackFromDrawer">
               Rename
             </button>
+            <button
+              type="button"
+              class="mobile-sidebar__action"
+              :disabled="!columnsStore.canAddPack"
+              @click="duplicateActivePackFromDrawer"
+            >
+              Duplicate
+            </button>
             <button type="button" class="mobile-sidebar__action" @click="shareActivePackFromDrawer">
               Share
+            </button>
+            <button
+              type="button"
+              class="mobile-sidebar__action mobile-sidebar__action--danger"
+              :disabled="columnsStore.packs.length <= 1"
+              @click="deleteActivePackFromDrawer"
+            >
+              Delete
             </button>
           </div>
           <template v-if="unusedStarters.length && columnsStore.canAddPack">
@@ -552,11 +543,11 @@ useFocusTrap(mobileSidebarRef, open, {
           :aria-label="
             columnsStore.canAddColumn
               ? `Add feed (${columnsStore.columnCount} on board)`
-              : 'Board full — remove a feed to add another'
+              : `Board full (${columnsStore.columnCount}/${columnsStore.maxColumns}) — remove a feed to add another`
           "
           @click="openAddFeedFromDrawer"
         >
-          Add feed
+          {{ columnsStore.canAddColumn ? 'Add feed' : 'Board full' }}
         </button>
       </section>
 
@@ -566,15 +557,9 @@ useFocusTrap(mobileSidebarRef, open, {
       >
         <p class="mobile-sidebar__guest-title">Browsing as a guest</p>
         <p class="mobile-sidebar__guest-body">
-          Public posts work without an account. Sign in to post, follow people, and join groups.
+          Public posts work without an account. Use Accounts below or the tab bar to sign in when
+          you want your home feed, notifications, and groups.
         </p>
-        <NuxtLink
-          to="/login"
-          class="mobile-sidebar__guest-cta"
-          @click="closeMobileMenu"
-        >
-          Sign in
-        </NuxtLink>
       </div>
 
       <section

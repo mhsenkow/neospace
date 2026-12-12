@@ -9,6 +9,7 @@ import { useInstancesStore } from '~/stores/instances'
 import { categoryTint } from '~/utils/groupCategory'
 import { useHorizontalRail } from '~/composables/useHorizontalRail'
 import { useGroupSearch } from '~/composables/useGroupSearch'
+import { useIncrementalReveal } from '~/composables/useIncrementalReveal'
 
 const groupsStore = useGroupsStore()
 const instancesStore = useInstancesStore()
@@ -55,6 +56,11 @@ onMounted(async () => {
 })
 
 const filteredGroups = computed(() => groupsStore.getByCategory(selectedCategory.value))
+
+const { visibleItems: browseGroupsShown } = useIncrementalReveal(filteredGroups, {
+  initial: 24,
+  batch: 24,
+})
 const joinedGroups = computed(() => groupsStore.joinedGroups)
 const recommendedGroups = computed(() => groupsStore.suggestedFeaturedGroups)
 const trendingGroups = computed(() => groupsStore.trendingGroups.slice(0, 10))
@@ -119,12 +125,12 @@ useHead({
       <div class="notice-content">
         <span class="notice-icon"><NeoIcon name="lock" :size="22" :stroke="1.75" /></span>
         <div>
-          <h2>Log in to join groups</h2>
+          <h2>Sign in to join groups</h2>
           <p>
             Browse freely — sign in to join and see group posts in your home feed.
           </p>
         </div>
-        <NuxtLink to="/login" class="notice-btn">Log in</NuxtLink>
+        <NuxtLink to="/login" class="notice-btn">Sign in</NuxtLink>
       </div>
     </div>
 
@@ -425,7 +431,7 @@ useHead({
             class="groups-grid"
           >
             <GroupCard
-              v-for="group in filteredGroups"
+              v-for="group in browseGroupsShown"
               :key="group.tag"
               :group="group"
             />

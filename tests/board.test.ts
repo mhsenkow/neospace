@@ -56,6 +56,15 @@ describe('board column layout storage', () => {
     expect(parseStoredLayout(null)).toBeNull()
   })
 
+  it('truncates layouts longer than max columns instead of rejecting', () => {
+    const cols = Array.from({ length: MAX_COLUMNS + 3 }, (_, i) => ({
+      id: `c${i}`,
+      feedType: 'local' as const,
+    }))
+    const parsed = parseStoredLayout({ columns: cols, updatedAt: 1, dirty: false })
+    expect(parsed?.columns).toHaveLength(MAX_COLUMNS)
+  })
+
   it('does not carry group / algorithm params onto other feed types', () => {
     const parsed = parseStoredLayout([
       { id: 'a', feedType: 'local', groupTag: 'cats', algorithmId: 'algo_1' },

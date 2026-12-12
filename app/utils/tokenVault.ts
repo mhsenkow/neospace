@@ -40,8 +40,10 @@ function writeVault(tokens: Record<string, string>) {
   try {
     if (Object.keys(clean).length === 0) localStorage.removeItem(TOKEN_STORAGE_KEY)
     else localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(payload))
-  } catch {
-    /* quota / private mode */
+  } catch (e) {
+    void import('~/utils/storageQuota').then(({ notifyStorageWriteFailure }) =>
+      notifyStorageWriteFailure('sign-in tokens', e),
+    )
   }
 }
 

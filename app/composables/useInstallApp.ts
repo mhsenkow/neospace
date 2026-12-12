@@ -7,6 +7,7 @@ import type { Ref } from 'vue'
 import { STANDALONE_MQ, isStandaloneNow } from '~/composables/useStandaloneShell'
 
 const DISMISS_KEY = 'neo-install-dismissed'
+const VISIT_COUNT_KEY = 'neo-app-visits'
 
 /** "Not now" is a snooze, not a verdict — the promo comes back after this long */
 export const INSTALL_DISMISS_TTL_MS = 30 * 86_400_000
@@ -31,11 +32,24 @@ const readDismissed = () => {
  * and a dismiss / clearDismiss from one caller never reached the others.
  */
 let dismissed: Ref<boolean> | null = null
+let visitCount: Ref<number> | null = null
 
 export function useInstallApp() {
   const { $pwa } = useNuxtApp()
   dismissed ??= ref(readDismissed())
   const dismissedRef = dismissed
+  visitCount ??= ref(0)
+  const visitCountRef = visitCount
+
+  onMounted(() => {
+    try {
+      const n = Number(localStorage.getItem(VISIT_COUNT_KEY) || '0') + 1
+      localStorage.setItem(VISIT_COUNT_KEY, String(n))
+      visitCountRef.value = n
+    } catch {
+      visitCountRef.value = 2
+    }
+  })
   // Same definition as the shell: standalone, minimal-ui, fullscreen or iOS home-screen
   const isStandalone = useMediaQuery(STANDALONE_MQ)
 
@@ -72,6 +86,7 @@ export function useInstallApp() {
   /** Show promo on Android (and iOS tips) when not already installed / dismissed. */
   const showPromo = computed(() => {
     if (alreadyInstalled.value || dismissedRef.value) return false
+    if (visitCountRef.value < 2) return false
     return isAndroid.value || isIos.value || canNativeInstall.value
   })
 

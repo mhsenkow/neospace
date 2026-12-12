@@ -33,7 +33,7 @@ import { useRankedFeed } from '~/composables/useRankedFeed'
 import { useSettingsStore } from '~/stores/settings'
 import { compareId, idLess } from '~/utils/compareId'
 import { newestIdPerInstance } from '~/stores/edward'
-import { httpStatusFrom, mapErrorToMessage } from '~/utils/friendlyError'
+import { httpStatusFrom, mapTimelineReadError } from '~/utils/friendlyError'
 import { useToastStore } from '~/stores/toast'
 import { onComposedStatus } from '~/composables/useComposedStatus'
 import { onDeletedStatus } from '~/composables/useDeletedStatus'
@@ -297,6 +297,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
   const pendingLabel = computed(() => {
     const n = pendingNew.value.length
     if (n <= 0) return ''
+    if (n >= MAX_FEED_STATUSES) return `↑ ${MAX_FEED_STATUSES}+ new posts`
     return n === 1 ? '↑ 1 new post' : `↑ ${n} new posts`
   })
 
@@ -492,8 +493,8 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
 
   const trimTailIfNearTop = () => {
     if (!isNearTop.value || statuses.value.length <= MAX_FEED_STATUSES) return
-    // Algorithm / Liked / Saved cursors aren't the shown tail's status id — leave those alone
-    if (column.value.feedType === 'algorithm' || isSavedFeed(column.value.feedType)) return
+    // Liked / Saved cursors aren't the shown tail's status id — leave those alone
+    if (isSavedFeed(column.value.feedType)) return
     const kept = statuses.value.slice(0, MAX_FEED_STATUSES)
     statuses.value = kept
     maxId.value = kept.at(-1)?.id ?? null
@@ -511,11 +512,12 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     if (!fresh.length || !statuses.value.length) return
     const existing = new Set(statuses.value.map((s) => statusIdentity(s)))
     const pendingIds = new Set(pendingNew.value.map((s) => statusIdentity(s)))
-    const cutoff = new Date(statuses.value[0]!.createdAt).getTime()
+    const topId = statuses.value[0]?.id
     const newer = fresh.filter((s) => {
       const key = statusIdentity(s)
       if (!key || existing.has(key) || pendingIds.has(key)) return false
-      return new Date(s.createdAt).getTime() > cutoff
+      if (topId && compareId(s.id, topId) <= 0) return false
+      return true
     })
     if (!newer.length) return
 
@@ -881,13 +883,11 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
   }
 
   const pollForNew = async () => {
-    if (
-      !canPoll() ||
-      isLoading.value ||
-      isLoadingMore.value ||
-      isPolling.value ||
-      !statuses.value.length
-    ) {
+    if (!canPoll() || isLoading.value || isLoadingMore.value || isPolling.value) {
+      return
+    }
+    if (!statuses.value.length) {
+      await fetchTimeline(true)
       return
     }
     // Skip redundant REST polling while a live WebSocket stream is actively connected
@@ -982,12 +982,15 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
   const AUTO_RETRY_BASE_S = 20
   const AUTO_RETRY_MAX_S = 120
   let autoRetryTimer: ReturnType<typeof setTimeout> | null = null
+  let autoRetryTick: ReturnType<typeof setInterval> | null = null
   let autoRetryAttempt = 0
   const autoRetryIn = ref<number | null>(null)
 
   const cancelAutoRetry = () => {
     if (autoRetryTimer) clearTimeout(autoRetryTimer)
     autoRetryTimer = null
+    if (autoRetryTick) clearInterval(autoRetryTick)
+    autoRetryTick = null
     autoRetryIn.value = null
   }
 
@@ -999,8 +1002,15 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     const jitterMs = Math.round(Math.random() * 4000)
     autoRetryAttempt += 1
     autoRetryIn.value = seconds
+    autoRetryTick = setInterval(() => {
+      if (autoRetryIn.value != null && autoRetryIn.value > 1) {
+        autoRetryIn.value -= 1
+      }
+    }, 1000)
     autoRetryTimer = setTimeout(() => {
       autoRetryTimer = null
+      if (autoRetryTick) clearInterval(autoRetryTick)
+      autoRetryTick = null
       autoRetryIn.value = null
       void fetchTimeline(true)
     }, seconds * 1000 + jitterMs)
@@ -1043,20 +1053,20 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
       let result: (mastodon.v1.Status | ExtendedStatus)[] = []
 
       if (column.value.feedType === 'home' && !instancesStore.hasAuthenticatedInstance) {
-        throw new Error('Log in or add an instance to view your home timeline')
+        result = []
+      } else {
+        if (isSavedFeed(column.value.feedType) && !instancesStore.hasAuthenticatedInstance) {
+          throw new Error(
+            column.value.feedType === 'favourites'
+              ? 'Sign in to view liked posts'
+              : 'Sign in to view saved posts',
+          )
+        }
+        if (column.value.feedType === 'list' && !instancesStore.hasAuthenticatedInstance) {
+          throw new Error('Sign in to view your lists')
+        }
+        result = await loadTimelinePage(gen)
       }
-      if (isSavedFeed(column.value.feedType) && !instancesStore.hasAuthenticatedInstance) {
-        throw new Error(
-          column.value.feedType === 'favourites'
-            ? 'Sign in to view liked posts'
-            : 'Sign in to view saved posts',
-        )
-      }
-      if (column.value.feedType === 'list' && !instancesStore.hasAuthenticatedInstance) {
-        throw new Error('Sign in to view your lists')
-      }
-
-      result = await loadTimelinePage(gen)
       if (
         gen === fetchGen &&
         (column.value.feedType === 'home' ||
@@ -1087,7 +1097,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
       if (gen !== fetchGen) return true
       // Only surface the error if we have nothing to show
       if (!statuses.value.length) {
-        const friendly = mapErrorToMessage(e)
+        const friendly = mapTimelineReadError(e)
         error.value = friendly.detail || friendly.title || (e instanceof Error ? e.message : 'Failed to fetch timeline')
         scheduleAutoRetry(e)
       }
@@ -1244,7 +1254,7 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     } catch (e: unknown) {
       if (gen !== fetchGen) return
       logError('Load more error:', e)
-      const friendly = mapErrorToMessage(e)
+      const friendly = mapTimelineReadError(e)
       loadMoreError.value = friendly.detail || friendly.title || 'Couldn’t load more'
     } finally {
       if (gen === fetchGen) {
@@ -1308,8 +1318,13 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
       // feed under the new label (including when the new fetch fails).
       statuses.value = []
       pendingNew.value = []
+      feedCursors.value = {}
+      maxId.value = null
+      algoSourceCursor.value = null
+      savedCursor.value = null
       sinceCursors.value = {}
       gapSources.value = []
+      hasMore.value = true
       error.value = null
       loadMoreError.value = null
       isNearTop.value = true

@@ -35,6 +35,7 @@ import { useOverlayStore } from '~/stores/overlay'
 import { httpStatusFrom, mapComposeError } from '~/utils/friendlyError'
 import type { mastodon } from 'masto'
 import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
+import { nextRovingIndex } from '~/utils/rovingTablist'
 import {
   modalityFromPost,
   useComposeModality,
@@ -149,6 +150,23 @@ const emojiRootRef = ref<HTMLElement | null>(null)
 const dismissEmojiPicker = () => {
   emojiPickerOpen.value = false
 }
+
+const emojiFocusIndex = ref(0)
+
+const onEmojiPanelKeydown = (e: KeyboardEvent) => {
+  if (!emojiPickerOpen.value) return
+  const next = nextRovingIndex(emojiFocusIndex.value, COMMON_EMOJI.length, e.key)
+  if (next === null) return
+  e.preventDefault()
+  emojiFocusIndex.value = next
+  const root = emojiRootRef.value
+  const btn = root?.querySelectorAll<HTMLButtonElement>('.compose-emoji__item')[next]
+  btn?.focus()
+}
+
+watch(emojiPickerOpen, (open) => {
+  if (open) emojiFocusIndex.value = 0
+})
 
 useFocusTrap(emojiRootRef, emojiPickerOpen, { onEscape: dismissEmojiPicker })
 
@@ -1342,10 +1360,10 @@ defineExpose({
       'compose--modality-media': initialModality === 'media',
       'compose--modality-voice': initialModality === 'voice',
     }"
-    @dragenter="onDragEnter"
-    @dragleave="onDragLeave"
-    @dragover="onDragOver"
-    @drop="onDrop"
+    @dragenter="instancesStore.isAuthenticated ? onDragEnter($event) : undefined"
+    @dragleave="instancesStore.isAuthenticated ? onDragLeave($event) : undefined"
+    @dragover="instancesStore.isAuthenticated ? onDragOver($event) : undefined"
+    @drop="instancesStore.isAuthenticated ? onDrop($event) : undefined"
     @click="focusComposer"
   >
     <div
@@ -1358,16 +1376,23 @@ defineExpose({
     </div>
 
     <div
-      v-if="!instancesStore.isAuthenticated"
+      v-if="!instancesStore.isAuthenticated && !compact"
       class="compose-guest-banner"
       role="status"
     >
       <p class="compose-guest-banner__text">Sign in to post, reply, and upload media.</p>
-      <NuxtLink to="/settings" class="compose-guest-banner__cta">Sign in</NuxtLink>
+      <NuxtLink to="/login" class="compose-guest-banner__cta">Sign in</NuxtLink>
+    </div>
+
+    <div
+      v-if="compact && !instancesStore.isAuthenticated"
+      class="compose-guest-chip"
+    >
+      <NuxtLink to="/login" class="compose-guest-chip__link">Sign in to post</NuxtLink>
     </div>
 
     <!-- Threads pill: avatar · field with Send tucked inside -->
-    <div v-if="compact" class="compose-pill" @click.stop>
+    <div v-else-if="compact" class="compose-pill" @click.stop>
       <img
         v-if="instancesStore.userAvatar"
         :src="instancesStore.userAvatar"
@@ -1524,13 +1549,21 @@ defineExpose({
               >
                 <span aria-hidden="true">☺</span>
               </button>
-              <div v-if="emojiPickerOpen" class="compose-emoji__panel" role="listbox" aria-label="Emoji">
+              <div
+                v-if="emojiPickerOpen"
+                class="compose-emoji__panel"
+                role="listbox"
+                aria-label="Emoji"
+                @keydown="onEmojiPanelKeydown"
+              >
                 <button
-                  v-for="emoji in COMMON_EMOJI"
+                  v-for="(emoji, emojiIdx) in COMMON_EMOJI"
                   :key="emoji"
                   type="button"
                   class="compose-emoji__item"
                   role="option"
+                  :aria-selected="emojiIdx === emojiFocusIndex"
+                  :tabindex="emojiIdx === emojiFocusIndex ? 0 : -1"
                   :aria-label="emoji"
                   @click="insertEmoji(emoji)"
                 >
@@ -1943,6 +1976,25 @@ defineExpose({
 
 <style lang="scss" scoped>
 @use '~/assets/css/compose' as compose;
+
+.compose-guest-chip {
+  display: flex;
+  justify-content: center;
+  padding: 0.35rem 0.5rem;
+
+  &__link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.45rem 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--neo-border-color);
+    background: var(--neo-bg-card, var(--neo-bg-secondary));
+    color: var(--neo-accent);
+    font-size: 0.8125rem;
+    font-weight: 650;
+    text-decoration: none;
+  }
+}
 
 .compose-guest-banner {
   display: flex;

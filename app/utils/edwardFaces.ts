@@ -942,25 +942,6 @@ function roundRect(
   ctx.stroke()
 }
 
-/** Compact HUD legend — full mood set still lives in faceMoodFor / drawEmoticoin. */
-export const EDWARD_FACE_LEGEND: { mood: EdwardFaceMood; label: string; glyph: string }[] = [
-  { mood: 'curious', label: 'thought', glyph: '◉‿◉' },
-  { mood: 'yapping', label: 'reply', glyph: 'ᕕ(ᐛ)' },
-  { mood: 'starry', label: 'boost', glyph: '★◇★' },
-  { mood: 'giggle', label: 'laugh', glyph: '＾▽＾' },
-  { mood: 'swoon', label: 'love', glyph: '♡‿♡' },
-  { mood: 'anger', label: 'anger', glyph: '╬' },
-  { mood: 'rage', label: 'rage', glyph: '✧ヮ✧' },
-  { mood: 'fear', label: 'fear', glyph: '◦◦' },
-  { mood: 'sad', label: 'sad', glyph: '╥_╥' },
-  { mood: 'party', label: 'party', glyph: '✦' },
-  { mood: 'cool', label: 'cool', glyph: 'B)' },
-  { mood: 'smug', label: 'smug', glyph: '¬‿¬' },
-  { mood: 'confused', label: 'huh', glyph: '¿?' },
-  { mood: 'sleepy', label: 'sleepy', glyph: 'zz' },
-  { mood: 'shy', label: 'cw', glyph: '(⁄⁄)' },
-]
-
 /** Glyph lookup for every mood (including spicy / niche not in HUD legend). */
 export const EDWARD_MOOD_GLYPHS: Record<EdwardFaceMood, string> = {
   curious: '◉‿◉',
@@ -992,3 +973,24 @@ export const EDWARD_MOOD_GLYPHS: Record<EdwardFaceMood, string> = {
 }
 
 export const MOOD_GLYPH: Record<EdwardFaceMood, string> = EDWARD_MOOD_GLYPHS
+
+/** Compact HUD legend — glyphs come from EDWARD_MOOD_GLYPHS (single source). */
+export const EDWARD_FACE_LEGEND: { mood: EdwardFaceMood; label: string; glyph: string }[] = (
+  [
+    { mood: 'curious', label: 'thought' },
+    { mood: 'yapping', label: 'reply' },
+    { mood: 'starry', label: 'boost' },
+    { mood: 'giggle', label: 'laugh' },
+    { mood: 'swoon', label: 'love' },
+    { mood: 'anger', label: 'anger' },
+    { mood: 'rage', label: 'rage' },
+    { mood: 'fear', label: 'fear' },
+    { mood: 'sad', label: 'sad' },
+    { mood: 'party', label: 'party' },
+    { mood: 'cool', label: 'cool' },
+    { mood: 'smug', label: 'smug' },
+    { mood: 'confused', label: 'huh' },
+    { mood: 'sleepy', label: 'sleepy' },
+    { mood: 'shy', label: 'cw' },
+  ] as const
+).map((row) => ({ ...row, glyph: EDWARD_MOOD_GLYPHS[row.mood] }))

@@ -71,6 +71,19 @@ describe('accountsMatch', () => {
   })
 })
 
+describe('statusMatchesCandidate', () => {
+  it('matches uri or normalized page url', async () => {
+    const { statusMatchesCandidate } = await import('../app/utils/federation')
+    const status = {
+      uri: 'https://a.social/users/1/statuses/9',
+      url: 'https://a.social/@x/9',
+    }
+    expect(statusMatchesCandidate(status, 'https://a.social/users/1/statuses/9')).toBe(true)
+    expect(statusMatchesCandidate(status, 'https://a.social/@x/9/')).toBe(true)
+    expect(statusMatchesCandidate(status, 'https://b.social/@x/9')).toBe(false)
+  })
+})
+
 describe('resolveAccount', () => {
   beforeEach(() => setActivePinia(createPinia()))
 

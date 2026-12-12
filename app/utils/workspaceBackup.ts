@@ -47,7 +47,7 @@ const SAFE_KEYS = {
   packs: 'neospace_packs_v1',
   algorithms: 'neospace_algorithms_v1',
   bookmarkFolders: 'loomspace-bookmark-folders-v1',
-  deskLayout: 'neospace_desk_layout',
+  deskLayout: 'neospace_desk_layout_v2',
   sidebarRail: 'neospace_sidebar_rail',
   offlineQueue: 'neo-offline-queue-v1',
   rssReadState: 'loomspace_rss_read_v1',
@@ -204,9 +204,10 @@ export function parseWorkspaceBackup(raw: string): WorkspaceBackup | null {
   }
 }
 
-export function applyWorkspaceBackup(backup: WorkspaceBackup): { restored: string[] } {
+export function applyWorkspaceBackup(backup: WorkspaceBackup): { restored: string[]; failed: string[] } {
   const restored: string[] = []
-  if (typeof localStorage === 'undefined') return { restored }
+  const failed: string[] = []
+  if (typeof localStorage === 'undefined') return { restored, failed }
   const write = (name: keyof typeof SAFE_KEYS, val: unknown) => {
     if (val == null) return
     try {
@@ -220,7 +221,7 @@ export function applyWorkspaceBackup(backup: WorkspaceBackup): { restored: strin
       localStorage.setItem(SAFE_KEYS[name], JSON.stringify(val))
       restored.push(name)
     } catch {
-      /* quota */
+      failed.push(name)
     }
   }
   write('appearance', backup.appearance)
@@ -240,5 +241,5 @@ export function applyWorkspaceBackup(backup: WorkspaceBackup): { restored: strin
   write('notifLastRead', backup.notifLastRead)
   write('composeModality', backup.composeModality)
   write('edwardPrefs', backup.edwardPrefs)
-  return { restored }
+  return { restored, failed }
 }

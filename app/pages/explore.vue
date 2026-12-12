@@ -27,8 +27,13 @@ import {
   highlightTerms,
   postOperatorTips,
   rankServers,
+  searchQueryTooShort,
   type PostSince,
 } from '~/utils/searchQuery'
+import { useFeedWindow } from '~/composables/useFeedWindow'
+import { useIncrementalReveal } from '~/composables/useIncrementalReveal'
+import { formatTagAsName } from '~/utils/tagName'
+import SearchDiscoverPostRow from '~/components/search/SearchDiscoverPostRow.vue'
 import { useExploreServers } from '~/composables/useExploreServers'
 import { useToastStore } from '~/stores/toast'
 import { useMobileViewport } from '~/composables/useBreakpoint'
@@ -36,6 +41,13 @@ import { getMainScroller } from '~/utils/pageScroll'
 import SearchPersonRow from '~/components/search/SearchPersonRow.vue'
 import SearchTagRow from '~/components/search/SearchTagRow.vue'
 import ExploreTypeahead, { type TypeaheadAction } from '~/components/search/ExploreTypeahead.vue'
+
+const ExploreServersTab = defineAsyncComponent(
+  () => import('~/components/explore/ExploreServersTab.vue'),
+)
+
+/** Hard cap on trending slice — windowing handles the rest in the DOM */
+const MAX_TRENDING_POSTS = 20
 
 type ExploreTab = ExploreSearchTab
 
@@ -117,7 +129,8 @@ const discovery = useSearchDiscovery({ isSignedIn, searchScope })
 const recents = useRecentSearches()
 
 const trimmedQuery = computed(() => query.value.trim())
-const hasQuery = computed(() => trimmedQuery.value.length >= 2)
+const hasQuery = computed(() => !searchQueryTooShort(trimmedQuery.value))
+const humanTopicLabel = (topic: string) => formatTagAsName(topic.replace(/^#/, ''))
 const intent = computed(() => detectIntent(query.value))
 const terms = computed(() => highlightTerms(resultsFor.value || query.value))
 /** Results on screen answer what's in the box (not a keystroke behind) */
@@ -196,6 +209,60 @@ const postsShown = computed(() => {
 const tagTimelineShown = computed(() =>
   isAll.value ? tagTimeline.value.slice(0, 3) : tagTimeline.value,
 )
+
+const trendingPostsCapped = computed(() => discovery.trendingPosts.value.slice(0, MAX_TRENDING_POSTS))
+
+const postsForWindow = computed(() => {
+  if (tab.value === 'posts' && hasQuery.value) return statuses.value
+  return [] as mastodon.v1.Status[]
+})
+
+const {
+  range: trendingPostsRange,
+  visibleItems: windowedTrendingPosts,
+  onContainerScroll: onTrendingPostsScroll,
+} = useFeedWindow(trendingPostsCapped, {
+  threshold: 10,
+  overscan: 4,
+  estimatedHeight: 108,
+})
+
+const {
+  range: postsFeedRange,
+  visibleItems: windowedPostsFeed,
+  onContainerScroll: onPostsFeedScroll,
+} = useFeedWindow(postsForWindow, {
+  threshold: 24,
+  overscan: 6,
+  estimatedHeight: 280,
+})
+
+const {
+  range: tagTimelineRange,
+  visibleItems: windowedTagTimeline,
+  onContainerScroll: onTagTimelineScroll,
+} = useFeedWindow(tagTimelineShown, {
+  threshold: 12,
+  overscan: 4,
+  estimatedHeight: 280,
+})
+
+const { visibleItems: discoveryPeopleShown } = useIncrementalReveal(
+  computed(() => discovery.suggestedPeople.value),
+  { initial: 8, batch: 8 },
+)
+
+const { visibleItems: catalogServersShown } = useIncrementalReveal(filteredInstances, {
+  initial: 16,
+  batch: 16,
+})
+
+const onExploreListScrollPassive = () => {
+  const el = getMainScroller()
+  onTrendingPostsScroll(el)
+  onPostsFeedScroll(el)
+  onTagTimelineScroll(el)
+}
 const serversShown = computed(() =>
   isAll.value ? filteredInstances.value.slice(0, PREVIEW.servers) : filteredInstances.value,
 )
@@ -599,6 +666,11 @@ onMounted(() => {
   if (isSignedIn.value) void groupsStore.initializeGroups()
   void discovery.loadFor(tab.value)
   window.addEventListener('keydown', onGlobalKeydown)
+  const scroller = getMainScroller()
+  if (scroller) {
+    scroller.addEventListener('scroll', onExploreListScrollPassive, { passive: true })
+    onExploreListScrollPassive()
+  }
   nextTick(() => {
     // Fresh visit → ready to type. Arriving with a query (Back, shared link) →
     // show results; on touch that would put the keyboard over them.
@@ -623,8 +695,8 @@ watch(
 )
 
 useHead({
-  title: 'Search | LoomSpace',
-  meta: [{ name: 'description', content: 'Search people, posts, hashtags, and servers across the fediverse.' }],
+  title: 'Explore | LoomSpace',
+  meta: [{ name: 'description', content: 'Explore people, posts, hashtags, and servers across the fediverse.' }],
 })
 
 onUnmounted(() => {
@@ -632,13 +704,15 @@ onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer)
   loadMoreObserver?.disconnect()
   window.removeEventListener('keydown', onGlobalKeydown)
+  const scroller = getMainScroller()
+  if (scroller) scroller.removeEventListener('scroll', onExploreListScrollPassive)
 })
 </script>
 
 <template>
   <div class="explore-page">
     <header class="explore-hero">
-      <h1>Search</h1>
+      <h1>Explore</h1>
     </header>
 
     <div class="explore-search-block neo-sticky-bar">
@@ -829,6 +903,7 @@ onUnmounted(() => {
             <div class="explore-topic-row">
               <button v-for="topic in topicChips" :key="topic" type="button" class="explore-tag" @click="applyTopic(topic)">
                 #{{ topic }}
+                <span class="explore-tag__human">{{ humanTopicLabel(topic) }}</span>
               </button>
             </div>
           </section>
@@ -837,7 +912,13 @@ onUnmounted(() => {
             <h2 class="explore-section-title">In the news</h2>
             <ul class="explore-news__list">
               <li v-for="link in discovery.trendingLinks.value" :key="link.url">
-                <a :href="link.url" target="_blank" rel="noopener" class="explore-news__item">
+                <a
+                  :href="link.url"
+                  target="_blank"
+                  rel="noopener"
+                  class="explore-news__item"
+                  :class="{ 'explore-news__item--text-only': !link.image }"
+                >
                   <img v-if="link.image" :src="link.image" alt="" class="explore-news__img" loading="lazy" decoding="async" />
                   <span class="explore-news__text">
                     <span class="explore-news__source">{{ linkHost(link) }}</span>
@@ -873,14 +954,24 @@ onUnmounted(() => {
           </h2>
           <p v-if="discovery.loading.value.has('people') && !discovery.suggestedPeople.value.length" class="explore-hint">Loading…</p>
           <SearchPersonRow
-            v-for="acct in discovery.suggestedPeople.value"
+            v-for="acct in discoveryPeopleShown"
             :key="acct.id"
             :account="acct"
             :relationship="relationships[acct.id]"
             :can-follow="isSignedIn"
             @follow="handleFollowPerson"
           />
-          <p class="explore-tip">
+          <p
+            v-if="
+              !discovery.loading.value.has('people') &&
+              !discovery.suggestedPeople.value.length &&
+              !hasQuery
+            "
+            class="explore-empty"
+          >
+            Search by name or paste a full handle like <code>@user@server.social</code> to find someone on any server.
+          </p>
+          <p v-else class="explore-tip">
             Tip: paste a full handle like <code>@user@server.social</code> to find someone on any server.
           </p>
         </section>
@@ -896,7 +987,14 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-else class="explore-topic-row">
-              <button v-for="topic in topicChips.slice(0, 8)" :key="topic" type="button" class="explore-tag" @click="applyQuery(`#${topic}`, 'posts')">
+              <button
+                v-for="topic in topicChips.slice(0, 8)"
+                :key="topic"
+                type="button"
+                class="explore-tag"
+                :title="humanTopicLabel(topic)"
+                @click="applyQuery(`#${topic}`, 'posts')"
+              >
                 #{{ topic }}
               </button>
             </div>
@@ -904,7 +1002,21 @@ onUnmounted(() => {
           <section v-if="discovery.trendingPosts.value.length" class="explore-posts">
             <h2 class="explore-section-title">Trending posts</h2>
             <div class="explore-posts__list">
-              <RealPostCard v-for="status in discovery.trendingPosts.value" :key="status.id" :status="status" />
+              <div
+                v-if="trendingPostsRange.topSpacerPx > 0"
+                aria-hidden="true"
+                :style="{ height: `${trendingPostsRange.topSpacerPx}px` }"
+              />
+              <SearchDiscoverPostRow
+                v-for="entry in windowedTrendingPosts"
+                :key="entry.item.id"
+                :status="entry.item"
+              />
+              <div
+                v-if="trendingPostsRange.bottomSpacerPx > 0"
+                aria-hidden="true"
+                :style="{ height: `${trendingPostsRange.bottomSpacerPx}px` }"
+              />
             </div>
           </section>
           <p v-else-if="discovery.loading.value.has('posts')" class="explore-hint">Loading…</p>
@@ -950,76 +1062,18 @@ onUnmounted(() => {
           </section>
         </template>
 
-        <!-- Servers -->
-        <template v-else>
-          <section class="explore-join" aria-labelledby="explore-join-h">
-            <h2 id="explore-join-h" class="explore-join__title">Pick a server to join Mastodon</h2>
-            <p class="explore-join__lede">
-              Your account lives on one home server — you can still follow people everywhere.
-              Browse curated communities below, or use Mastodon’s full directory.
-            </p>
-            <div class="explore-join__actions">
-              <a
-                href="https://joinmastodon.org/servers"
-                target="_blank"
-                rel="noopener"
-                class="neo-btn neo-btn--primary"
-              >
-                Open server directory
-              </a>
-              <button
-                v-if="isSignedIn"
-                type="button"
-                class="neo-btn neo-btn--ghost"
-                @click="goAddAccount"
-              >
-                Add an account you already have
-              </button>
-              <NuxtLink v-else to="/login" class="neo-btn neo-btn--ghost">
-                I already have an account
-              </NuxtLink>
-            </div>
-          </section>
-
-          <nav class="explore-cats" aria-label="Categories">
-            <button
-              v-for="cat in categories"
-              :key="cat.id"
-              type="button"
-              :class="['explore-cat', { active: selectedCategory === cat.id }]"
-              :aria-pressed="selectedCategory === cat.id"
-              @click="selectedCategory = cat.id"
-            >
-              {{ cat.label }}
-            </button>
-          </nav>
-
-          <section class="explore-grid" aria-labelledby="explore-servers-heading">
-            <h2 id="explore-servers-heading" class="sr-only">Servers</h2>
-            <TransitionGroup name="card">
-              <InstanceCard
-                v-for="instance in filteredInstances"
-                :key="instance.domain"
-                :instance="instance"
-                @visit="handleVisit"
-                @watched="onWatched"
-              />
-            </TransitionGroup>
-          </section>
-
-          <p class="explore-join__host-line">
-            Prefer to run your own?
-            <a href="https://joinmastodon.org/hosting" target="_blank" rel="noopener">Official hosting</a>
-            ·
-            <a href="https://masto.host/" target="_blank" rel="noopener">Masto.host</a>
-            ·
-            <a
-              href="https://docs.joinmastodon.org/user/run-your-own/"
-              target="_blank"
-              rel="noopener"
-            >Self-host</a>
-          </p>
-        </template>
+        <ExploreServersTab
+          v-else
+          :categories="categories"
+          :selected-category="selectedCategory"
+          :filtered-instances="catalogServersShown"
+          :featured-servers="featuredServers"
+          :is-signed-in="isSignedIn"
+          @select-category="selectedCategory = $event"
+          @visit="handleVisit"
+          @watched="onWatched"
+          @add-account="goAddAccount"
+        />
       </template>
 
       <!-- ═══ Results ═══ -->
@@ -1147,7 +1201,24 @@ onUnmounted(() => {
             <h2 class="explore-section-title">Posts</h2>
             <button v-if="morePosts" type="button" class="explore-text-link explore-text-link--inline" @click="seeAll('posts')">See all →</button>
           </div>
-          <div class="explore-posts__list">
+          <div v-if="tab === 'posts' && hasQuery" class="explore-posts__list">
+            <div
+              v-if="postsFeedRange.topSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${postsFeedRange.topSpacerPx}px` }"
+            />
+            <RealPostCard
+              v-for="entry in windowedPostsFeed"
+              :key="entry.item.id"
+              :status="entry.item"
+            />
+            <div
+              v-if="postsFeedRange.bottomSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${postsFeedRange.bottomSpacerPx}px` }"
+            />
+          </div>
+          <div v-else class="explore-posts__list">
             <RealPostCard v-for="status in postsShown" :key="status.id" :status="status" />
           </div>
         </section>
@@ -1158,7 +1229,21 @@ onUnmounted(() => {
             <NuxtLink :to="`/groups/${encodeURIComponent(tagTimelineTag!)}`" class="explore-text-link explore-text-link--inline">Open →</NuxtLink>
           </div>
           <div class="explore-posts__list">
-            <RealPostCard v-for="status in tagTimelineShown" :key="status.id" :status="status" />
+            <div
+              v-if="tagTimelineRange.topSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${tagTimelineRange.topSpacerPx}px` }"
+            />
+            <RealPostCard
+              v-for="entry in windowedTagTimeline"
+              :key="entry.item.id"
+              :status="entry.item"
+            />
+            <div
+              v-if="tagTimelineRange.bottomSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${tagTimelineRange.bottomSpacerPx}px` }"
+            />
           </div>
         </section>
 
@@ -1560,6 +1645,9 @@ onUnmounted(() => {
 
 .explore-tag {
   display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.35rem;
   margin: 0 0.35rem 0.35rem 0;
   padding: 0.35rem 0.7rem;
   border-radius: 999px;
@@ -1573,6 +1661,12 @@ onUnmounted(() => {
 
   @include hover {
     border-color: var(--neo-accent);
+  }
+
+  &__human {
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: var(--neo-text-muted);
   }
 }
 
@@ -1954,6 +2048,10 @@ onUnmounted(() => {
   display: flex;
   gap: 0.75rem;
   height: 100%;
+
+  &--text-only {
+    padding-block: 0.75rem;
+  }
   padding: 0.65rem;
   box-sizing: border-box;
   border: 1px solid var(--neo-border-color);

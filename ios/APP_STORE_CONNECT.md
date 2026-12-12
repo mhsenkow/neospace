@@ -31,7 +31,7 @@ No LoomSpace account. You approve access on your chosen server (OAuth). Tokens s
 mastodon,fediverse,rss,social,timeline,activitypub,boards,packs,microblog
 
 ## Support URL
-https://github.com/mhsenkow/neospace
+Use a dedicated support page (not the GitHub repo root) — e.g. `https://neospace.ibm.io/support` once shipped, or a short help doc you own. App Review expects a user-facing page with contact / FAQ, not a source repository.
 
 ## Marketing URL
 https://neospace.ibm.io
@@ -56,7 +56,8 @@ Demo: any public Mastodon account the reviewer owns. No LoomSpace credentials.
 Privacy: https://neospace.ibm.io/privacy
 
 ## Build / encryption
-- Marketing version **1.0**, build **11** (bump `CURRENT_PROJECT_VERSION` in Xcode)  
+- Marketing version **1.0**, build **12** (bump `CURRENT_PROJECT_VERSION` in Xcode)  
+- Native **APNs / Activity push** is not in the Cap shell yet — see [docs/NATIVE-APNS.md](../docs/NATIVE-APNS.md). Web push remains PWA-only.
 - `ITSAppUsesNonExemptEncryption` = false (HTTPS only)
 - Microphone / Photos usage strings are set for voice notes and media attachments
 - Mac TestFlight uses this same iOS IPA (`isIosBuildMacAppStoreCompatible`)

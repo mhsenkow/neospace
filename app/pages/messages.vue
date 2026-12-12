@@ -15,7 +15,11 @@ import {
   participantAccts,
   participantLabel,
 } from '~/utils/dmHelpers'
-import { getPageScrollTop } from '~/utils/pageScroll'
+import { getMainScroller, getPageScrollTop } from '~/utils/pageScroll'
+import { useFeedWindow } from '~/composables/useFeedWindow'
+
+/** Inbox list is windowed — keep conversa­tions fetch unbounded but UI bounded */
+const MAX_CONVERSATIONS = 250
 import { formatAbsoluteTime, formatCompactRelativeTime } from '~/utils/relativeTime'
 import type { mastodon } from 'masto'
 
@@ -37,9 +41,13 @@ let pullActive = false
 const myId = computed(() => instancesStore.currentUser?.id || '')
 const myAcct = computed(() => instancesStore.currentUser?.acct || '')
 
+const inboxConversations = computed(() =>
+  conversationsStore.conversations.slice(0, MAX_CONVERSATIONS),
+)
+
 const filteredConversations = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  const list = conversationsStore.conversations
+  const list = inboxConversations.value
   if (!q) return list
   return list.filter((c) => {
     const names = (c.accounts || [])
@@ -50,6 +58,18 @@ const filteredConversations = computed(() => {
     return names.includes(q) || preview.includes(q)
   })
 })
+
+const {
+  range: inboxWindowRange,
+  visibleItems: windowedConversations,
+  onContainerScroll: onInboxWindowScroll,
+} = useFeedWindow(filteredConversations, {
+  threshold: 40,
+  overscan: 6,
+  estimatedHeight: 88,
+})
+
+const onInboxScrollPassive = () => onInboxWindowScroll(getMainScroller())
 
 // Shared helpers cache their Intl formatters (vs. toLocale* per row)
 const formatTime = (dateString?: string | null) =>
@@ -135,9 +155,8 @@ const refreshInbox = async () => {
 }
 
 const onTouchStart = (e: TouchEvent) => {
-  const el = listEl.value
-  // The list grows with content — `main` (mobile) or the window is what scrolls
-  if (!el || el.scrollTop > 2 || getPageScrollTop() > 2) return
+  // Pull-to-refresh tracks the page scroller (`main` on mobile), not the inner list wrapper
+  if (getPageScrollTop() > 2) return
   pullStartY = e.touches[0]?.clientY || 0
   pullActive = true
 }
@@ -180,11 +199,16 @@ const filterStatusText = computed(() => {
   const q = searchQuery.value.trim()
   if (!q) return ''
   const n = filteredConversations.value.length
-  const loaded = conversationsStore.conversations.length
-  const scope =
-    conversationsStore.hasMore
-      ? `Searching ${loaded} loaded chats · `
-      : ''
+  const loaded = inboxConversations.value.length
+  const total = conversationsStore.conversations.length
+  const scopeParts: string[] = []
+  if (total > MAX_CONVERSATIONS) {
+    scopeParts.push(`Showing first ${MAX_CONVERSATIONS} of ${total} chats`)
+  }
+  if (conversationsStore.hasMore) {
+    scopeParts.push(`searching ${loaded} loaded`)
+  }
+  const scope = scopeParts.length ? `${scopeParts.join(' · ')} · ` : ''
   if (!n) return `${scope}No chats match “${q}”.`
   return `${scope}${n} chat${n === 1 ? '' : 's'} match “${q}”.`
 })
@@ -216,6 +240,11 @@ const stopPolling = () => {
 }
 
 onMounted(() => {
+  const scroller = getMainScroller()
+  if (scroller) {
+    scroller.addEventListener('scroll', onInboxScrollPassive, { passive: true })
+    onInboxScrollPassive()
+  }
   if (canView.value) {
     void refreshInbox()
     startPolling()
@@ -224,6 +253,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopPolling()
+  const scroller = getMainScroller()
+  if (scroller) scroller.removeEventListener('scroll', onInboxScrollPassive)
 })
 
 watch(canView, (ok) => {
@@ -399,24 +430,29 @@ useHead(() => ({ title: pageTitle.value }))
         </div>
 
         <ul class="messages-list">
-          <li v-for="c in filteredConversations" :key="c.id">
+          <li
+            v-if="inboxWindowRange.topSpacerPx > 0"
+            aria-hidden="true"
+            :style="{ height: `${inboxWindowRange.topSpacerPx}px`, listStyle: 'none' }"
+          />
+          <li v-for="entry in windowedConversations" :key="entry.item.id">
             <div
               class="messages-row"
               :class="{
-                'messages-row--unread': c.unread,
-                'messages-row--disabled': !c.lastStatus?.id,
+                'messages-row--unread': entry.item.unread,
+                'messages-row--disabled': !entry.item.lastStatus?.id,
               }"
             >
               <button
                 type="button"
                 class="messages-row__main"
-                :disabled="!c.lastStatus?.id"
-                :aria-disabled="!c.lastStatus?.id"
-                @click="openConversation(c)"
+                :disabled="!entry.item.lastStatus?.id"
+                :aria-disabled="!entry.item.lastStatus?.id"
+                @click="openConversation(entry.item)"
               >
                 <div class="messages-row__avatars">
                   <img
-                    v-if="isNoteToSelf(c)"
+                    v-if="isNoteToSelf(entry.item)"
                     :src="instancesStore.currentUser?.avatar"
                     alt=""
                     loading="lazy"
@@ -425,7 +461,7 @@ useHead(() => ({ title: pageTitle.value }))
                   />
                   <template v-else>
                     <img
-                      v-for="(acct, i) in (c.accounts || []).slice(0, 2)"
+                      v-for="(acct, i) in (entry.item.accounts || []).slice(0, 2)"
                       :key="acct.id"
                       :src="acct.avatar"
                       alt=""
@@ -438,39 +474,44 @@ useHead(() => ({ title: pageTitle.value }))
                 </div>
                 <div class="messages-row__body">
                   <div class="messages-row__top">
-                    <span class="messages-row__name">{{ participantLabel(c) }}</span>
+                    <span class="messages-row__name">{{ participantLabel(entry.item) }}</span>
                     <time
                       class="messages-row__time"
-                      :datetime="c.lastStatus?.createdAt || undefined"
-                      :title="formatTimeLong(c.lastStatus?.createdAt)"
+                      :datetime="entry.item.lastStatus?.createdAt || undefined"
+                      :title="formatTimeLong(entry.item.lastStatus?.createdAt)"
                     >
-                      {{ formatTime(c.lastStatus?.createdAt) }}
+                      {{ formatTime(entry.item.lastStatus?.createdAt) }}
                     </time>
                   </div>
                   <p class="messages-row__preview">
                     {{
-                      c.lastStatus
-                        ? conversationsStore.previewFor(c, myId, myAcct)
+                      entry.item.lastStatus
+                        ? conversationsStore.previewFor(entry.item, myId, myAcct)
                         : 'No messages yet — pull to refresh or remove this chat'
                     }}
                   </p>
-                  <p v-if="participantAccts(c)" class="messages-row__accts">{{ participantAccts(c) }}</p>
+                  <p v-if="participantAccts(entry.item)" class="messages-row__accts">{{ participantAccts(entry.item) }}</p>
                 </div>
-                <span v-if="c.unread" class="messages-row__dot">
+                <span v-if="entry.item.unread" class="messages-row__dot">
                   <span class="sr-only">Unread</span>
                 </span>
               </button>
               <button
                 type="button"
                 class="messages-row__archive"
-                :title="`Remove chat with ${participantLabel(c)}`"
-                :aria-label="`Remove chat with ${participantLabel(c)}`"
-                @click="archiveConversation(c, $event)"
+                :title="`Remove chat with ${participantLabel(entry.item)}`"
+                :aria-label="`Remove chat with ${participantLabel(entry.item)}`"
+                @click="archiveConversation(entry.item, $event)"
               >
                 <NeoIcon name="x" :size="16" :stroke="2" />
               </button>
             </div>
           </li>
+          <li
+            v-if="inboxWindowRange.bottomSpacerPx > 0"
+            aria-hidden="true"
+            :style="{ height: `${inboxWindowRange.bottomSpacerPx}px`, listStyle: 'none' }"
+          />
         </ul>
 
         <p

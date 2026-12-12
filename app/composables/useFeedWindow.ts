@@ -1,7 +1,7 @@
 /**
- * Lightweight, zero-dependency feed windowing helper for long multi-column timelines.
- * Keeps mounted card count bounded while preserving smooth scroll height via top/bottom spacers
- * and automatic dynamic height estimation.
+ * Lightweight feed windowing for long timelines.
+ * Keeps mounted card count bounded via top/bottom spacers. Height defaults to a fixed
+ * estimate until callers report measured row heights (rolling average).
  */
 import { computed, ref, type Ref } from 'vue'
 
@@ -28,19 +28,23 @@ export function computeWindowRange(
   estimatedHeight: number,
   overscan: number,
   threshold: number,
+  /** When set, overrides the static estimate (rolling average of measured rows). */
+  measuredAverageHeight?: number,
 ): FeedWindowRange {
-  if (totalCount <= threshold || viewportHeight <= 0 || estimatedHeight <= 0) {
+  const rowHeight =
+    measuredAverageHeight && measuredAverageHeight > 0 ? measuredAverageHeight : estimatedHeight
+  if (totalCount <= threshold || viewportHeight <= 0 || rowHeight <= 0) {
     return { start: 0, end: totalCount, topSpacerPx: 0, bottomSpacerPx: 0 }
   }
-  const firstVisible = Math.max(0, Math.floor(scrollTop / estimatedHeight))
-  const visibleCount = Math.max(1, Math.ceil(viewportHeight / estimatedHeight))
+  const firstVisible = Math.max(0, Math.floor(scrollTop / rowHeight))
+  const visibleCount = Math.max(1, Math.ceil(viewportHeight / rowHeight))
   const start = Math.max(0, firstVisible - overscan)
   const end = Math.min(totalCount, firstVisible + visibleCount + overscan)
   return {
     start,
     end,
-    topSpacerPx: start * estimatedHeight,
-    bottomSpacerPx: Math.max(0, (totalCount - end) * estimatedHeight),
+    topSpacerPx: start * rowHeight,
+    bottomSpacerPx: Math.max(0, (totalCount - end) * rowHeight),
   }
 }
 
@@ -54,12 +58,24 @@ export function useFeedWindow<T>(
 
   const scrollTop = ref(0)
   const viewportHeight = ref(900)
+  const heightSamples = ref<number[]>([])
 
   const onContainerScroll = (el: HTMLElement | null) => {
     if (!el) return
     scrollTop.value = el.scrollTop
     viewportHeight.value = el.clientHeight || 900
   }
+
+  const reportItemHeight = (px: number) => {
+    if (!Number.isFinite(px) || px < 72 || px > 2400) return
+    heightSamples.value = [...heightSamples.value, Math.round(px)].slice(-32)
+  }
+
+  const measuredAverageHeight = computed(() => {
+    const s = heightSamples.value
+    if (s.length < 2) return 0
+    return Math.round(s.reduce((a, b) => a + b, 0) / s.length)
+  })
 
   const range = computed(() =>
     computeWindowRange(
@@ -69,6 +85,7 @@ export function useFeedWindow<T>(
       estimatedHeight,
       overscan,
       threshold,
+      measuredAverageHeight.value,
     ),
   )
 
@@ -83,5 +100,7 @@ export function useFeedWindow<T>(
     range,
     visibleItems,
     onContainerScroll,
+    reportItemHeight,
+    measuredAverageHeight,
   }
 }

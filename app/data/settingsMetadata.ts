@@ -53,6 +53,12 @@ export const SETTINGS_TARGETS: SettingsSearchTarget[] = [
   { id: 'setting-media-quality', category: 'posting', label: 'Photo upload size', keywords: ['quality', 'photo', 'upload', 'image', 'media'] },
   { id: 'setting-filters', category: 'filters', label: 'Filters', keywords: ['filter', 'filters', 'keyword', 'words'] },
   { id: 'setting-sign-out', category: 'account', label: 'Sign out', keywords: ['logout', 'sign out', 'signout'] },
+  {
+    id: 'setting-push-alerts',
+    category: 'notifications',
+    label: 'Push alerts',
+    keywords: ['push', 'alerts', 'activity', 'web push', 'mention', 'notifications'],
+  },
 ]
 
 function targetMatches(target: SettingsSearchTarget, query: string): boolean {
@@ -127,9 +133,9 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   },
   {
     id: 'humans',
-    label: 'Humans first',
+    label: 'Bots & human badges',
     icon: 'heart',
-    description: 'Why LoomSpace exists — people over farms',
+    description: 'Why LoomSpace highlights real people — and how bot labels work',
     keywords: [
       'human',
       'humans',

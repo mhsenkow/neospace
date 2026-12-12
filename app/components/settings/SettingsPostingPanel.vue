@@ -53,6 +53,16 @@ const visibilityOptions = [
   { value: 'direct', label: 'Direct', icon: 'message' as const, desc: 'Only mentioned users can see' },
 ]
 
+type PostingSubview = 'defaults' | 'drafts' | 'scheduled'
+
+const postingSubview = ref<PostingSubview>('defaults')
+
+const postingTabs: { id: PostingSubview; label: string }[] = [
+  { id: 'defaults', label: 'Defaults' },
+  { id: 'drafts', label: 'Drafts' },
+  { id: 'scheduled', label: 'Scheduled' },
+]
+
 const mediaQualityOptions = [
   {
     value: 'efficient' as const,
@@ -76,7 +86,25 @@ const mediaQualityOptions = [
   <section class="settings-section">
     <SettingsSectionHeader :category="settingsStore.currentCategory" />
 
-    <div class="settings-group">
+    <div
+      class="settings-segmented settings-segmented--posting"
+      role="tablist"
+      aria-label="Posting settings sections"
+    >
+      <button
+        v-for="tab in postingTabs"
+        :key="tab.id"
+        type="button"
+        role="tab"
+        :class="['settings-segmented__btn', { active: postingSubview === tab.id }]"
+        :aria-selected="postingSubview === tab.id"
+        @click="postingSubview = tab.id"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
+    <div v-show="postingSubview === 'defaults'" class="settings-group">
       <fieldset id="setting-visibility" class="settings-fieldset">
         <legend class="settings-subheading">Default Visibility</legend>
         <p class="settings-hint">Choose who can see your posts by default.</p>
@@ -191,10 +219,10 @@ const mediaQualityOptions = [
       </fieldset>
     </div>
 
-    <SettingsDrafts />
-    <SettingsScheduledPosts />
+    <SettingsDrafts v-if="postingSubview === 'drafts'" />
+    <SettingsScheduledPosts v-if="postingSubview === 'scheduled'" />
 
-    <div class="settings-actions">
+    <div v-if="postingSubview === 'defaults'" class="settings-actions">
       <button
         class="settings-btn settings-btn--primary"
         :disabled="!postingDirty"
@@ -205,4 +233,34 @@ const mediaQualityOptions = [
     </div>
   </section>
 </template>
+
+<style scoped lang="scss">
+@use '~/assets/css/settingsPanel' as panel;
+
+@include panel.shared;
+
+.settings-segmented--posting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+
+  .settings-segmented__btn {
+    padding: 0.45rem 0.85rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    border-radius: var(--neo-radius-sm, 4px);
+    border: 1px solid var(--neo-border-color);
+    background: var(--neo-bg-primary);
+    color: var(--neo-text-secondary);
+    cursor: pointer;
+
+    &.active {
+      border-color: var(--neo-accent);
+      color: var(--neo-text-primary);
+      background: color-mix(in srgb, var(--neo-accent) 12%, var(--neo-bg-primary));
+    }
+  }
+}
+</style>
 

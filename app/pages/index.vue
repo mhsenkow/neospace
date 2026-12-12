@@ -33,6 +33,7 @@ const notificationsStore = useNotificationsStore()
 const algorithmsStore = useAlgorithmsStore()
 const { boardPortal } = useBoardPortal()
 const router = useRouter()
+const route = useRoute()
 const { openGroup } = useBoardNav()
 
 const EDGE_LEFT = BOARD_EDGE_LEFT
@@ -84,6 +85,8 @@ const {
 const {
   addMenuOpen,
   boardFullLabel,
+  boardFullAriaLabel,
+  promptRenameActiveColumnTitle,
   addAlgorithmsExpanded,
   addGroupsExpanded,
   addGroupQuery,
@@ -117,6 +120,22 @@ const {
 })
 
 definePageMeta({ keepalive: true })
+
+/** Board deep links: /?status=id&media=… → thread + lightbox hydrate */
+watch(
+  () => [route.path, route.query.status, route.query.media] as const,
+  () => {
+    if (route.path !== '/') return
+    const id = route.query.status
+    if (typeof id !== 'string' || !id.trim()) return
+    const media = route.query.media
+    void router.replace({
+      path: `/status/${encodeURIComponent(id.trim())}`,
+      query: typeof media === 'string' && media.trim() ? { media } : {},
+    })
+  },
+  { immediate: true },
+)
 
 useHead({ title: 'Home | LoomSpace' })
 </script>
@@ -167,8 +186,8 @@ useHead({ title: 'Home | LoomSpace' })
         @update:model-value="(id) => (activeFeedTabId = id)"
       />
       <div v-if="!columnsStore.canAddColumn" class="desk-feed-tabs__add" @click.stop>
-        <button type="button" class="add-column-full" aria-disabled="true" :aria-label="boardFullLabel" :title="boardFullLabel">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        <button type="button" class="add-column-full" aria-disabled="true" :aria-label="boardFullAriaLabel" :title="boardFullAriaLabel">
+          <span class="add-column-full__label">{{ boardFullLabel }}</span>
         </button>
       </div>
       <div v-if="columnsStore.canAddColumn" class="desk-feed-tabs__add" @click.stop>
@@ -189,11 +208,57 @@ useHead({ title: 'Home | LoomSpace' })
               :timelines-expanded="addAlgorithmsExpanded"
               :local-host-label="localHostLabel"
               compact-add
+              show-panel-feeds
               @toggle-timelines="addAlgorithmsExpanded = !addAlgorithmsExpanded"
               @pick="addColumn"
               @add-rss="promptAddRss"
               @create-algorithm="algorithmsStore.openEditor(); addMenuOpen = false"
             />
+            <div class="add-column-menu__divider" role="separator" />
+            <button type="button" role="menuitem" :aria-expanded="addGroupsExpanded" class="add-column-menu__section-toggle" @click.stop="addGroupsExpanded = !addGroupsExpanded">
+              <span>Groups</span>
+              <svg :class="{ rotated: addGroupsExpanded }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            <template v-if="addGroupsExpanded">
+              <div class="add-column-menu__filter" @click.stop>
+                <input
+                  v-model="addGroupQuery"
+                  type="search"
+                  class="add-column-menu__filter-input"
+                  placeholder="Find News, Dogs…"
+                  aria-label="Filter groups"
+                  @keydown.enter.prevent="addGroupCustomTag ? addGroupAsColumn(addGroupCustomTag) : addableGroups[0] && addGroupAsColumn(addableGroups[0].tag)"
+                >
+              </div>
+              <div class="add-column-menu__groups">
+                <button
+                  v-for="group in addableGroups"
+                  :key="group.tag"
+                  type="button"
+                  role="menuitem"
+                  class="add-column-menu__item add-column-menu__item--group"
+                  @click="addGroupAsColumn(group.tag)"
+                >
+                  <span class="add-column-menu__group-icon" aria-hidden="true">{{ group.icon }}</span>
+                  {{ group.name }}
+                </button>
+                <button
+                  v-if="addGroupCustomTag"
+                  type="button"
+                  role="menuitem"
+                  class="add-column-menu__item add-column-menu__item--group"
+                  @click="addGroupAsColumn(addGroupCustomTag)"
+                >
+                  <span class="add-column-menu__group-icon" aria-hidden="true">🏷️</span>
+                  Add #{{ addGroupCustomTag }}
+                </button>
+                <p v-else-if="addGroupQuery.trim() && !addableGroups.length" class="add-column-menu__empty">
+                  No matching groups
+                </p>
+              </div>
+            </template>
           </template>
         </NeoMenu>
       </div>
@@ -242,6 +307,7 @@ useHead({ title: 'Home | LoomSpace' })
         :title="`${activeFeedChromeTitle}. Tap to scroll to top`"
         :aria-label="`${activeFeedChromeTitle}. Scroll to top`"
         @click="scrollActiveFeedToTop"
+        @contextmenu.prevent="promptRenameActiveColumnTitle"
       >
         {{ activeFeedChromeTitle }}
       </button>
@@ -294,8 +360,8 @@ useHead({ title: 'Home | LoomSpace' })
         <!-- One Add Feed menu per layout: they share addMenuOpen, and a hidden desktop
              popup's outside-tap close would shut this sheet on pointerdown -->
         <div v-if="!columnsStore.canAddColumn && isMobileUi" class="mobile-feed-chrome__add" @click.stop>
-          <button type="button" class="add-column-full" aria-disabled="true" :aria-label="boardFullLabel" :title="boardFullLabel">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          <button type="button" class="add-column-full" aria-disabled="true" :aria-label="boardFullAriaLabel" :title="boardFullAriaLabel">
+            <span class="add-column-full__label">{{ boardFullLabel }}</span>
           </button>
         </div>
         <div v-if="columnsStore.canAddColumn && isMobileUi" class="mobile-feed-chrome__add" @click.stop>
@@ -446,7 +512,7 @@ useHead({ title: 'Home | LoomSpace' })
           </div>
           <p class="feed-portal__stats">
             <span>{{ formatCountLabel(portalUser.statusesCount, 'post') }}</span>
-            <span>{{ formatCount(portalUser.followingCount) }} following</span>
+            <span>{{ formatCountLabel(portalUser.followingCount, 'following') }}</span>
             <span>{{ formatCountLabel(portalUser.followersCount, 'follower') }}</span>
           </p>
         </div>
@@ -466,7 +532,8 @@ useHead({ title: 'Home | LoomSpace' })
           :inert="slideInert(idx + EDGE_LEFT)"
           :paused="isColumnHidden(column.id)"
           :column="column"
-          :is-first="idx === columnsStore.columns.findIndex((c) => isTimelineFeed(c.feedType))"
+          :is-first="idx === 0"
+          :is-first-timeline="idx === columnsStore.columns.findIndex((c) => isTimelineFeed(c.feedType))"
           :is-last="idx === columnsStore.columns.length - 1"
           :can-remove="columnsStore.canRemoveColumn"
           :can-reorder="columnsStore.isMultiColumn"
@@ -541,7 +608,7 @@ useHead({ title: 'Home | LoomSpace' })
         </label>
 
         <div class="feed-portal__chips">
-          <button type="button" class="feed-portal__chip" @click="openPortal('search', { q: '#fediverse' })">
+          <button type="button" class="feed-portal__chip" @click="void openGroup('fediverse')">
             #fediverse
           </button>
           <button
@@ -597,7 +664,7 @@ useHead({ title: 'Home | LoomSpace' })
             <img v-if="row.avatar" :src="row.avatar" alt="" class="feed-portal__list-avatar" loading="lazy" decoding="async" />
             <span v-else class="feed-portal__list-avatar feed-portal__list-avatar--empty" />
             <span class="feed-portal__row-text">
-              <strong>{{ row.label }}</strong>
+              <strong v-html="row.labelHtml" />
               <span>{{ row.preview }}</span>
             </span>
             <!-- Unread isn't color-only: visible dot + text for screen readers -->
@@ -608,7 +675,7 @@ useHead({ title: 'Home | LoomSpace' })
         </div>
 
         <button type="button" class="neo-btn neo-btn--primary feed-portal__cta" @click="openPortal('inbox')">
-          {{ instancesStore.hasAuthenticatedInstance ? 'Open inbox' : 'Sign in' }}
+          {{ instancesStore.hasAuthenticatedInstance ? 'Open messages' : 'Sign in' }}
         </button>
       </aside>
 
@@ -656,7 +723,8 @@ useHead({ title: 'Home | LoomSpace' })
             <img v-if="row.avatar" :src="row.avatar" alt="" class="feed-portal__list-avatar" loading="lazy" decoding="async" />
             <span v-else class="feed-portal__list-avatar feed-portal__list-avatar--empty" />
             <span class="feed-portal__row-text">
-              <strong>{{ row.label }}</strong>
+              <strong v-if="row.whoHtml" v-html="row.whoHtml" />
+              <span>{{ row.verb }}</span>
             </span>
             <span v-if="row.unread" class="feed-portal__unread-dot">
               <span class="sr-only">Unread</span>
@@ -728,8 +796,8 @@ useHead({ title: 'Home | LoomSpace' })
       class="add-column-panel"
       @click.stop
     >
-      <button type="button" class="add-column-full" aria-disabled="true" :aria-label="boardFullLabel" :title="boardFullLabel">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+      <button type="button" class="add-column-full add-column-full--desk" aria-disabled="true" :aria-label="boardFullAriaLabel" :title="boardFullAriaLabel">
+        <span class="add-column-full__label">{{ boardFullLabel }}</span>
       </button>
     </div>
 
@@ -1160,6 +1228,14 @@ useHead({ title: 'Home | LoomSpace' })
     display: flex;
   }
 
+  @media (max-height: 500px) and (orientation: landscape) and (max-width: 1023px) {
+    align-items: center;
+    margin-inline: auto;
+    width: min(100%, 24rem);
+    max-height: 100%;
+    box-sizing: border-box;
+  }
+
   &__title {
     margin: 0;
     font-size: 1.75rem;
@@ -1239,6 +1315,11 @@ useHead({ title: 'Home | LoomSpace' })
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    strong + span {
+      display: block;
+      white-space: normal;
     }
   }
 
@@ -1379,8 +1460,14 @@ useHead({ title: 'Home | LoomSpace' })
     font: inherit;
     font-size: 0.9375rem;
 
-    &:focus {
+    &:focus:not(:focus-visible) {
       outline: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--neo-focus, var(--neo-accent));
+      outline-offset: 2px;
+      border-radius: 4px;
     }
 
     &::placeholder {
@@ -1912,8 +1999,9 @@ useHead({ title: 'Home | LoomSpace' })
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
+  min-width: 36px;
   height: 36px;
+  padding: 0 0.35rem;
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -1922,8 +2010,16 @@ useHead({ title: 'Home | LoomSpace' })
   cursor: not-allowed;
 
   @media (hover: none), (pointer: coarse) {
-    width: 44px;
+    min-width: 44px;
     height: 44px;
+  }
+
+  &__label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.1;
+    text-align: center;
+    max-width: 4.5rem;
   }
 }
 
@@ -2078,8 +2174,13 @@ useHead({ title: 'Home | LoomSpace' })
       color: var(--neo-text-muted);
     }
 
-    &:focus {
+    &:focus:not(:focus-visible) {
       outline: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--neo-focus, var(--neo-accent));
+      outline-offset: 1px;
       border-color: color-mix(in srgb, var(--neo-accent) 55%, var(--neo-border-color));
     }
   }

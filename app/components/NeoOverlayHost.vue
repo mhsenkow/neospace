@@ -34,6 +34,7 @@ watch(
 
 <template>
   <NeoConfirm />
+  <NeoTextPrompt />
   <LazyNeoReport v-if="mounted.report" />
   <LazyNeoLightbox v-if="mounted.lightbox" />
   <LazyThreadPeekSheet v-if="mounted.threadPeek" />

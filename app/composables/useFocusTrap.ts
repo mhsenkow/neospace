@@ -129,7 +129,7 @@ export function useFocusTrap(
   opts?: {
     onEscape?: () => void
     /** Focus this selector first (e.g. close button or input) */
-    initialFocus?: string
+    initialFocus?: string | (() => string) | { value: string }
   },
 ) {
   const scrollLock = useScrollLock()
@@ -163,8 +163,14 @@ export function useFocusTrap(
     const root = containerRef.value
     if (!root) return
     if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1')
-    const preferred = opts?.initialFocus
-      ? root.querySelector<HTMLElement>(opts.initialFocus)
+    const focusSelector =
+      typeof opts?.initialFocus === 'function'
+        ? opts.initialFocus()
+        : typeof opts?.initialFocus === 'object' && opts.initialFocus
+          ? opts.initialFocus.value
+          : opts?.initialFocus
+    const preferred = focusSelector
+      ? root.querySelector<HTMLElement>(focusSelector)
       : null
     const nodes = listFocusable(root)
     ;(preferred || nodes[0] || root).focus()

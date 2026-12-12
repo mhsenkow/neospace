@@ -53,9 +53,7 @@ describe('tagHistorySummary (NS-484)', () => {
 
 describe('normalizePresenceInput (NS-539/540)', () => {
   it('rejects non-bsky hosts for bluesky fields', () => {
-    expect(normalizePresenceInput('bluesky', 'https://phish.example')).toBe(
-      'https://phish.example',
-    )
+    expect(normalizePresenceInput('bluesky', 'https://phish.example')).toBe('')
   })
 
   it('encodes bluesky handles', () => {

@@ -4,13 +4,22 @@
  */
 import type { NeoIconName } from '~/utils/neoIcons'
 
-defineProps<{
+const props = defineProps<{
   category?: { icon?: NeoIconName; label?: string; description?: string } | null
+  /** Hide on phone drill-down — modal chrome already shows the category title. */
+  hideWhenMobilePanel?: boolean
 }>()
+
+const { hideWhenMobilePanel = true } = props
+
+const mobilePanel = inject<Ref<boolean> | undefined>('settingsMobilePanel', undefined)
+const hidden = computed(
+  () => hideWhenMobilePanel && (mobilePanel?.value ?? false),
+)
 </script>
 
 <template>
-  <div class="settings-section__header">
+  <div v-if="!hidden" class="settings-section__header">
     <h2>
       <NeoIcon
         v-if="category?.icon"

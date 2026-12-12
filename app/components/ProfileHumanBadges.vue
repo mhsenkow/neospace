@@ -70,7 +70,7 @@ const openHumansSettings = () => {
       <button type="button" class="human-badges__link" @click="openHumansSettings">
         Why this exists
       </button>
-      (Settings → Humans first)
+      (Settings → Bots & human badges)
     </p>
   </section>
 </template>

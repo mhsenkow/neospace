@@ -5,6 +5,7 @@
  */
 
 import { useCuratedInstances } from '~/composables/useCuratedInstances'
+import { useMobileViewport } from '~/composables/useBreakpoint'
 import { useInstancesStore } from '~/stores/instances'
 import { createRaceGuard } from '~/composables/useRace'
 import {
@@ -61,6 +62,10 @@ let peekTimer: ReturnType<typeof setTimeout> | null = null
 const peekRace = createRaceGuard()
 
 const inputErrorId = 'server-picker-input-error'
+const narrowScreen = useMobileViewport()
+const inputPlaceholder = computed(() =>
+  narrowScreen.value ? '@you@server or host' : '@you@example.social or example.social',
+)
 
 /** Full `@user@host` typed into the field — reassure before OAuth */
 const detectedHandle = computed(() => parseFediverseHandle(query.value))
@@ -280,7 +285,7 @@ onUnmounted(() => {
           v-model="query"
           type="text"
           class="server-picker__input"
-          placeholder="@you@example.social or example.social"
+          :placeholder="inputPlaceholder"
           inputmode="email"
           enterkeyhint="go"
           autocomplete="username"
@@ -353,7 +358,13 @@ onUnmounted(() => {
         <!-- Catalog matches while typing -->
         <ul v-if="catalogHits.length" class="server-picker__hits">
           <li v-for="hit in catalogHits" :key="hit.domain">
-            <button type="button" class="server-picker__hit" :disabled="disabled" @click="onCatalogHit(hit.domain)">
+            <button
+              type="button"
+              class="server-picker__hit"
+              :disabled="disabled"
+              :aria-label="`${hit.domain}. ${hit.blurb}`"
+              @click="onCatalogHit(hit.domain)"
+            >
               <span><span aria-hidden="true">{{ hit.emoji }}</span> {{ hit.domain }}</span>
               <span class="server-picker__hit-blurb">{{ hit.blurb }}</span>
             </button>
@@ -374,6 +385,7 @@ onUnmounted(() => {
         type="button"
         class="server-picker__row"
         :disabled="disabled"
+        :aria-label="`${server.domain}. ${server.blurb}`"
         @click="pick(server.domain)"
       >
         <span class="server-picker__emoji" aria-hidden="true">{{ server.emoji }}</span>

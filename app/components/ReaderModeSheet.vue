@@ -13,6 +13,12 @@ const progress = ref(0)
 const isOpen = computed(() => Boolean(article.value))
 useFocusTrap(panelEl, isOpen, { onEscape: closeReader })
 
+const profileTo = computed(() => {
+  const handle = article.value?.authorHandle?.replace(/^@/, '')
+  if (!handle) return null
+  return { path: '/profile', query: { user: handle } }
+})
+
 const originalHost = computed(() => {
   const url = article.value?.sourceUrl
   if (!url) return ''
@@ -67,7 +73,14 @@ watch(article, () => {
             <div class="reader-meta">
               <img v-if="article.authorAvatar" :src="article.authorAvatar" alt="" class="reader-avatar" />
               <div class="reader-author">
-                <strong>{{ article.authorName }}</strong>
+                <NuxtLink
+                  v-if="profileTo"
+                  :to="profileTo"
+                  class="reader-author__link"
+                >
+                  <strong>{{ article.authorName }}</strong>
+                </NuxtLink>
+                <strong v-else>{{ article.authorName }}</strong>
                 <span>{{ article.readMinutes }} min read · {{ article.wordCount }} words</span>
               </div>
             </div>
@@ -108,7 +121,7 @@ watch(article, () => {
   position: fixed;
   inset: 0;
   z-index: var(--neo-z-modal, 1200);
-  background: color-mix(in srgb, #000 55%, transparent);
+  background: var(--neo-scrim);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -221,6 +234,29 @@ watch(article, () => {
 
   :deep(a) {
     color: var(--neo-accent);
+  }
+
+  :deep(img) {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+  }
+}
+
+.reader-author__link {
+  color: inherit;
+  text-decoration: none;
+
+  @media (hover: hover) {
+    &:hover strong {
+      color: var(--neo-accent);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-progress__bar {
+    transition: none;
   }
 }
 </style>

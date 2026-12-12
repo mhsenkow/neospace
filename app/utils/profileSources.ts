@@ -113,7 +113,7 @@ export function normalizePresenceInput(
       } catch {
         return ''
       }
-      return normalizeWebsiteUrl(value)
+      return ''
     }
     const handle = value.replace(/^@/, '')
     if (!handle || !BLUESKY_HANDLE_RE.test(handle)) return ''
@@ -132,7 +132,7 @@ export function normalizePresenceInput(
       } catch {
         return ''
       }
-      return normalizeWebsiteUrl(value)
+      return ''
     }
     const handle = value.replace(/^@/, '').replace(/^seenu\.io\//i, '')
     if (!handle || handle.includes('.') || handle.includes('/')) return ''
@@ -281,12 +281,20 @@ export function resolvePresence(opts: {
     const byName = kindFromFieldName(f.name || '')
     const url = extractHttpUrl(f.value || '') || stripHtml(f.value || '').trim()
     if (byName && url && !hits[byName]) {
-      hits[byName] = { raw: url, index }
+      const href = normalizePresenceInput(byName, url)
+      if (href) hits[byName] = { raw: url, index }
+      else if (byName === 'website') {
+        const site = normalizePresenceInput('website', url)
+        if (site) hits.website = { raw: url, index }
+      }
       return
     }
     if (url) {
       const byUrl = kindFromUrl(url)
-      if (byUrl && !hits[byUrl]) hits[byUrl] = { raw: url, index }
+      if (byUrl && !hits[byUrl]) {
+        const href = normalizePresenceInput(byUrl, url)
+        if (href) hits[byUrl] = { raw: url, index }
+      }
     }
   })
 

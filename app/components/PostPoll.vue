@@ -40,7 +40,13 @@ const isClosed = computed(
 
 const instances = useInstancesStore()
 
-const showVoting = computed(() => props.canVote && !isClosed.value && !props.poll.voted)
+const showVoting = computed(
+  () =>
+    props.canVote &&
+    !isClosed.value &&
+    !props.poll.voted &&
+    !(props.poll.ownVotes && props.poll.ownVotes.length > 0),
+)
 
 // Picks belong to the account that made them — switching accounts starts clean
 watch(

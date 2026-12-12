@@ -42,6 +42,21 @@ const overflowCount = computed(() => {
 
 const carouselLive = ref('')
 
+const announceCarouselScroll = (track: HTMLElement) => {
+  if (!props.carousel || !props.items.length) return
+  const width = Math.max(1, track.clientWidth * 0.82)
+  const approx = Math.min(
+    props.items.length,
+    Math.max(1, Math.round(track.scrollLeft / width) + 1),
+  )
+  carouselLive.value = `Media ${approx} of ${props.items.length}`
+}
+
+const onCarouselScroll = (e: Event) => {
+  const track = e.currentTarget as HTMLElement | null
+  if (track) announceCarouselScroll(track)
+}
+
 const onCarouselKeydown = (e: KeyboardEvent) => {
   if (!props.carousel) return
   const track = e.currentTarget as HTMLElement | null
@@ -118,6 +133,11 @@ const openOverflow = () => {
   const firstHidden = props.items[GRID_VISIBLE]
   if (firstHidden) emit('open', firstHidden)
 }
+
+const overflowAriaLabel = computed(() => {
+  const start = GRID_VISIBLE + 1
+  return `Open media ${start} of ${props.items.length}`
+})
 </script>
 
 <template>
@@ -160,13 +180,25 @@ const openOverflow = () => {
           class="status-media-video"
           @open="emit('open', $event)"
         />
-        <audio
+        <div
           v-else-if="media.type === 'audio'"
-          :src="media.url ?? undefined"
-          controls
-          :aria-label="media.description?.trim() || 'Audio attachment'"
-          class="status-media-audio status-media-audio--chrome"
-        />
+          class="status-media-audio-wrap"
+        >
+          <audio
+            :src="media.url ?? undefined"
+            controls
+            :aria-label="media.description?.trim() || 'Audio attachment'"
+            class="status-media-audio status-media-audio--chrome"
+          />
+          <button
+            type="button"
+            class="status-media-audio-expand"
+            aria-label="Open audio player"
+            @click.stop="emit('open', media)"
+          >
+            Expand
+          </button>
+        </div>
       </template>
     </template>
     <template v-else>
@@ -186,7 +218,9 @@ const openOverflow = () => {
           :class="carousel ? 'status-media__track' : 'status-media__grid'"
           :tabindex="carousel ? 0 : undefined"
           :aria-label="carousel ? `Media carousel, ${items.length} items` : undefined"
+          :aria-roledescription="carousel ? 'carousel' : undefined"
           @keydown="onCarouselKeydown"
+          @scroll.passive="onCarouselScroll"
         >
           <template v-for="(media, mediaIdx) in visibleItems" :key="media.id">
             <button
@@ -230,19 +264,31 @@ const openOverflow = () => {
               class="status-media-video"
               @open="emit('open', $event)"
             />
-            <audio
+            <div
               v-else-if="media.type === 'audio'"
-              :src="media.url ?? undefined"
-              controls
-              :aria-label="media.description?.trim() || 'Audio attachment'"
-              class="status-media-audio status-media-audio--chrome"
-            />
+              class="status-media-audio-wrap"
+            >
+              <audio
+                :src="media.url ?? undefined"
+                controls
+                :aria-label="media.description?.trim() || 'Audio attachment'"
+                class="status-media-audio status-media-audio--chrome"
+              />
+              <button
+                type="button"
+                class="status-media-audio-expand"
+                aria-label="Open audio player"
+                @click.stop="emit('open', media)"
+              >
+                Expand
+              </button>
+            </div>
           </template>
           <button
             v-if="overflowCount > 0"
             type="button"
             class="status-media-hit status-media-overflow"
-            :aria-label="`Show ${overflowCount} more media`"
+            :aria-label="overflowAriaLabel"
             @click.stop="openOverflow"
           >
             <span class="status-media-overflow__label">+{{ overflowCount }}</span>
@@ -436,7 +482,14 @@ const openOverflow = () => {
     text-transform: none;
     letter-spacing: 0;
     color: var(--neo-text-muted);
+    opacity: 0;
+    transition: opacity 0.12s ease;
   }
+}
+
+.status-media-hit:hover .status-media-alt-badge--missing,
+.status-media-hit:focus-visible .status-media-alt-badge--missing {
+  opacity: 1;
 }
 
 .status-media-image {
@@ -487,6 +540,26 @@ const openOverflow = () => {
   padding: 0.65rem 0.75rem;
   background: var(--neo-bg-secondary);
   border: 1px solid var(--neo-border-color);
+}
+
+.status-media-audio-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.status-media-audio-expand {
+  position: absolute;
+  right: 0.55rem;
+  top: 0.55rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--neo-border-color);
+  background: color-mix(in srgb, var(--neo-bg-secondary) 92%, transparent);
+  color: var(--neo-text-secondary);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 .sr-only {

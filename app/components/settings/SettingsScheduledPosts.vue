@@ -10,6 +10,7 @@ import { useInstancesStore } from '~/stores/instances'
 import { useStatusStore } from '~/stores/status'
 import { useOverlayStore } from '~/stores/overlay'
 import { useToastStore } from '~/stores/toast'
+import { mapErrorToMessage } from '~/utils/friendlyError'
 import { createRaceGuard } from '~/composables/useRace'
 import {
   checkLocalSchedule,
@@ -178,7 +179,7 @@ const saveEdit = async (item: mastodon.v1.ScheduledStatus) => {
     })
   } catch (e) {
     if (gen !== generation || accountId !== instancesStore.activeAccountId) return
-    editError.value = e instanceof Error ? e.message : 'Couldn’t reschedule'
+    editError.value = mapErrorToMessage(e).detail || 'Couldn’t reschedule'
   } finally {
     if (gen === generation) setBusy(item.id, null)
   }
@@ -207,7 +208,7 @@ const cancelPost = async (item: mastodon.v1.ScheduledStatus) => {
   } catch (e) {
     if (gen !== generation) return
     toastStore.show({
-      message: e instanceof Error ? e.message : 'Couldn’t cancel that post',
+      message: mapErrorToMessage(e).detail || 'Couldn’t cancel that post',
       duration: 3500,
     })
   } finally {

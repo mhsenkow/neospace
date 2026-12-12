@@ -67,7 +67,7 @@ useFocusTrap(dialogRef, isOpen, {
 .neo-confirm-root {
   position: fixed;
   inset: 0;
-  z-index: var(--neo-z-dialog-top, 1065);
+  z-index: calc(var(--neo-z-edward, 1090) + 20);
   display: flex;
   align-items: center;
   justify-content: center;

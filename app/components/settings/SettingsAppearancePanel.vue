@@ -8,6 +8,7 @@ import { useSettingsStore } from '~/stores/settings'
 import { useInstancesStore } from '~/stores/instances'
 import { useThemeStore } from '~/stores/theme'
 import { useToastStore } from '~/stores/toast'
+import { mapErrorToMessage } from '~/utils/friendlyError'
 import {
   applyAppearance,
   DENSITY_OPTIONS,
@@ -203,7 +204,7 @@ const importAppearance = async (event: Event) => {
     toastStore.show({ message: 'Appearance imported', duration: 2500 })
   } catch (e) {
     toastStore.show({
-      message: e instanceof Error ? e.message : 'Could not import appearance',
+      message: mapErrorToMessage(e).detail || 'Could not import appearance',
       duration: 3500,
     })
   } finally {

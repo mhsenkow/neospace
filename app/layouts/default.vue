@@ -17,6 +17,8 @@ import { useConversationsStore } from '~/stores/conversations'
 import { useGroupsStore } from '~/stores/groups'
 import { useComposeSheetStore } from '~/stores/composeSheet'
 import { useAlgorithmsStore } from '~/stores/algorithms'
+import { useOverlayStore } from '~/stores/overlay'
+import { useInstallApp } from '~/composables/useInstallApp'
 import { useAccountsManager } from '~/composables/useAccountsManager'
 import { useShellAppearance } from '~/composables/useShellAppearance'
 import { useLoomHandoff } from '~/composables/useLoomHandoff'
@@ -24,9 +26,16 @@ import { useShareTarget } from '~/composables/useShareTarget'
 import { useDeskViewport, usePhoneLandscape, useSidebarShell } from '~/composables/useBreakpoint'
 import { useStandaloneShell } from '~/composables/useStandaloneShell'
 import DesktopSidebar from '~/components/shell/DesktopSidebar.vue'
-import MobileHeader from '~/components/shell/MobileHeader.vue'
-import MobileDrawer from '~/components/shell/MobileDrawer.vue'
-import MobileTabBar from '~/components/shell/MobileTabBar.vue'
+
+const MobileHeader = defineAsyncComponent(
+  () => import('~/components/shell/MobileHeader.vue'),
+)
+const MobileDrawer = defineAsyncComponent(
+  () => import('~/components/shell/MobileDrawer.vue'),
+)
+const MobileTabBar = defineAsyncComponent(
+  () => import('~/components/shell/MobileTabBar.vue'),
+)
 import { useBoardNav, useKeyboardShortcutsHelp, useNavChromeHidden } from '~/composables/useBoardNav'
 
 const LazyEdwardMode = defineAsyncComponent({
@@ -124,11 +133,42 @@ watchEffect(() => {
 })
 
 const { sidebarRail, loadSidebarRail, applyTheme, lookAnnounce } = useShellAppearance()
-// Recipe list feeds the sidebar, drawer and board — hydrate once here, not per shell component
-algorithmsStore.hydrate()
+const overlayStore = useOverlayStore()
+const { showPromo: installPromoVisible } = useInstallApp()
+const shellMobileReady = ref(false)
+const accountSwitcherMounted = ref(false)
+
+watch(
+  () => overlayStore.accountSwitcher.open,
+  (open) => {
+    if (open) accountSwitcherMounted.value = true
+  },
+)
+
+onMounted(() => {
+  requestAnimationFrame(() => {
+    shellMobileReady.value = true
+  })
+  algorithmsStore.hydrate()
+})
 const { registerLoomListeners, bootLoomHandoff } = useLoomHandoff()
 const { consumeShareTarget } = useShareTarget()
 const isDesk = useDeskViewport()
+
+watch(
+  [installPromoVisible, isDesk],
+  () => {
+    if (typeof document === 'undefined') return
+    document.documentElement.classList.toggle(
+      'neo-install-promo-visible',
+      !isDesk.value && installPromoVisible.value,
+    )
+  },
+  { immediate: true },
+)
+
+const mobileInstallBlocksChrome = computed(() => !isDesk.value && installPromoVisible.value)
+
 /** Tablet portrait+ — DesktopSidebar rail instead of phone header/tabs */
 const isSidebarShell = useSidebarShell()
 const isPhoneLandscape = usePhoneLandscape()
@@ -403,9 +443,15 @@ watch(
     <!-- Tablet portrait+ gets the desk sidebar (rail by default on mid widths) -->
     <DesktopSidebar v-if="isSidebarShell" />
 
-    <MobileHeader v-if="!isSidebarShell && showMobileHeader" v-model:open="mobileMenuOpen" />
+    <MobileHeader
+      v-if="shellMobileReady && !isSidebarShell && showMobileHeader"
+      v-model:open="mobileMenuOpen"
+    />
 
-    <MobileDrawer v-if="!isSidebarShell" v-model:open="mobileMenuOpen" />
+    <MobileDrawer
+      v-if="shellMobileReady && !isSidebarShell"
+      v-model:open="mobileMenuOpen"
+    />
 
     <!-- One shared announcer for Look / board-density changes (both shells report here) -->
     <p class="sr-only" aria-live="polite">{{ lookAnnounce }}</p>
@@ -447,13 +493,16 @@ watch(
     </main>
 
     <!-- After main so portrait flex stacks it at the bottom (sticky-before-main sat under the header). -->
-    <MobileTabBar v-if="!isSidebarShell && showMobileNav" v-model:open="mobileMenuOpen" />
+    <MobileTabBar
+      v-if="shellMobileReady && !isSidebarShell && showMobileNav"
+      v-model:open="mobileMenuOpen"
+    />
 
     <!-- Sticky v-if: fetch each sheet's chunk on first open, keep it for close transitions -->
     <LazyComposeSheet v-if="mounted.compose" />
     <LazyAlgorithmSheet v-if="mounted.algorithm" />
     <LazyInstanceManager v-if="mounted.accounts" />
-    <LazyAccountSwitcherSheet v-if="instancesStore.hasAuthenticatedInstance" />
+    <LazyAccountSwitcherSheet v-if="accountSwitcherMounted" />
     <LazyCommandPalette
       v-if="commandPaletteMounted"
       :open="commandPaletteOpen"
@@ -462,7 +511,13 @@ watch(
     <LazyKeyboardShortcutsSheet v-if="shortcutsMounted" />
     <LazyProfileHoverCard v-if="hoverProfileTarget" />
     <LazyReaderModeSheet v-if="readerArticle" />
-    <LazyFeedbackNotes v-if="mounted.feedback && (isSidebarShell || !isMobileSubview)" />
+    <LazyFeedbackNotes
+      v-if="
+        mounted.feedback &&
+        !mobileInstallBlocksChrome &&
+        (isSidebarShell || !isMobileSubview)
+      "
+    />
     <LazySettingsModal v-if="mounted.settings" />
     <!-- Shared bottom-right dock: below modal / drawer z-index; stacks banner + suite -->
     <!-- Hide while compose is open so the waffle never fights the soft keyboard / Post bar -->

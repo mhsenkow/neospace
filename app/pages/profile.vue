@@ -495,8 +495,9 @@ const {
   range: profileFeedRange,
   visibleItems: windowedProfileStatuses,
   onContainerScroll: onProfileFeedScroll,
+  reportItemHeight: reportProfileItemHeight,
 } = useFeedWindow(visibleStatuses, {
-  threshold: 50,
+  threshold: 48,
   overscan: 8,
   estimatedHeight: 260,
 })
@@ -622,7 +623,7 @@ const messageUser = async () => {
   const account = profileStore.viewedProfile
   if (!account?.acct) return
   if (!instancesStore.hasAuthenticatedInstance) {
-    router.push('/login')
+    router.replace('/login')
     return
   }
   try {
@@ -690,9 +691,11 @@ onMounted(async () => {
   await instancesStore.initialize()
 
   const hasAnyAuth = instancesStore.hasAuthenticatedInstance
+  const guestPublicProfile =
+    !hasAnyAuth && typeof route.query.user === 'string' && route.query.user.trim().length > 0
 
-  if (!hasAnyAuth) {
-    router.push('/login')
+  if (!hasAnyAuth && !guestPublicProfile) {
+    router.replace('/login')
     return
   }
 
@@ -715,7 +718,9 @@ watch(
     if (!profileRouteReady.value || route.path !== '/profile') return
 
     const hasAnyAuth = instancesStore.hasAuthenticatedInstance
-    if (!hasAnyAuth) return
+    const guestPublicProfile =
+      !hasAnyAuth && typeof route.query.user === 'string' && route.query.user.trim().length > 0
+    if (!hasAnyAuth && !guestPublicProfile) return
 
     await loadProfileFromRoute()
   },
@@ -1514,6 +1519,9 @@ useHead({
           </section>
 
           <section v-if="!postsHiddenByModeration" class="profile-posts-section">
+            <p v-if="isFillingTab && visibleStatuses.length" class="profile-tab-fill" role="status">
+              Loading more posts for this tab…
+            </p>
             <div v-if="(profileStore.isLoadingStatuses || isFillingTab) && !visibleStatuses.length" class="profile-posts-loading" aria-busy="true">
               <FunLoader fill label="Loading posts" />
             </div>
@@ -1524,11 +1532,16 @@ useHead({
                 aria-hidden="true"
                 :style="{ height: `${profileFeedRange.topSpacerPx}px` }"
               />
-              <RealPostCard
+              <div
                 v-for="entry in windowedProfileStatuses"
                 :key="entry.item.id"
-                :status="entry.item"
-              />
+                :ref="(el) => {
+                  const node = el as HTMLElement | null
+                  if (node?.offsetHeight) reportProfileItemHeight(node.offsetHeight)
+                }"
+              >
+                <RealPostCard :status="entry.item" />
+              </div>
               <div
                 v-if="profileFeedRange.bottomSpacerPx > 0"
                 aria-hidden="true"

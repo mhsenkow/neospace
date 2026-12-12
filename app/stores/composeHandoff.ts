@@ -16,6 +16,7 @@ import {
   suggestedChartAlt,
 } from '~/utils/loomHandoff'
 import { dropHandoffBuffer, readHandoffBuffer, stashHandoffBuffer } from '~/utils/handoffBuffers'
+import { parseComposeHandoffQuery } from '~/utils/composeHandoffQuery'
 
 export type ComposeHandoffDraft = {
   text: string
@@ -320,13 +321,13 @@ export const useComposeHandoffStore = defineStore('composeHandoff', {
       }
     },
 
-    async ingestFromQuery(query: Record<string, unknown> | { [key: string]: any }) {
-      const mode = String(query.compose || '')
-      if (mode !== 'loom' && mode !== 'bruh') return false
+    async ingestFromQuery(query: Record<string, unknown>) {
+      const parsed = parseComposeHandoffQuery(query)
+      if (!parsed) return false
       return this.ingestStored({
-        story: typeof query.story === 'string' ? query.story : '',
-        text: typeof query.text === 'string' ? query.text : '',
-        source: mode,
+        story: parsed.story,
+        text: parsed.text,
+        source: parsed.mode,
       })
     },
 

@@ -101,6 +101,7 @@ const ALLOWED_DEEP_LINK_PREFIXES = [
   '/notifications',
   '/messages',
   '/explore',
+  '/login',
 ]
 
 /**

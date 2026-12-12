@@ -25,6 +25,8 @@ export interface BuildPostShareActionsInput {
   hasStatusUrl: boolean
   isBookmarked: boolean
   folders?: BookmarkFolderSummary[]
+  /** When false and there are 7+ folders, append a “More folders…” row */
+  foldersExpanded?: boolean
 }
 
 export function buildPostShareActions(input: BuildPostShareActionsInput): PostShareActionItem[] {
@@ -41,11 +43,20 @@ export function buildPostShareActions(input: BuildPostShareActionsInput): PostSh
     items.push({ id: 'reader', label: 'Reader view', hint: 'Clean 62ch distraction-free reading' })
   }
   if (input.folders && input.folders.length > 0) {
-    for (const folder of input.folders.slice(0, 6)) {
+    const expanded = input.foldersExpanded ?? false
+    const visible = expanded ? input.folders : input.folders.slice(0, 6)
+    for (const folder of visible) {
       items.push({
         id: `folder:${folder.id}`,
         label: folder.containsStatus ? `✓ In “${folder.name}”` : `Save to “${folder.name}”`,
         hint: folder.containsStatus ? 'Remove from bookmark folder' : 'Add to bookmark folder',
+      })
+    }
+    if (!expanded && input.folders.length > 6) {
+      items.push({
+        id: 'folders-more',
+        label: 'More folders…',
+        hint: 'Show additional bookmark folders',
       })
     }
   }

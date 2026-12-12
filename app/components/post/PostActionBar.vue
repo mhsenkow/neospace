@@ -30,6 +30,15 @@ const emit = defineEmits<{
 }>()
 
 const guestHint = computed(() => (props.canInteract ? undefined : 'Sign in to interact'))
+const router = useRouter()
+
+const guardInteract = (fn: () => void) => {
+  if (!props.canInteract) {
+    void router.push('/login')
+    return
+  }
+  fn()
+}
 </script>
 
 <template>
@@ -47,11 +56,12 @@ const guestHint = computed(() => (props.canInteract ? undefined : 'Sign in to in
           'status-action--pop': likePop,
           'status-action--locked': !canInteract,
         }"
+        :disabled="!canInteract || isFavouriting"
         :aria-disabled="isFavouriting || !canInteract || undefined"
         :title="guestHint"
         :aria-label="(status.favouritesCount ?? 0) > 0 ? `Like, ${formatCompactCount(status.favouritesCount)}` : 'Like'"
         :aria-pressed="!!status.favourited"
-        @click.stop="!isFavouriting && emit('favourite')"
+        @click.stop="guardInteract(() => !isFavouriting && emit('favourite'))"
       >
         <NeoIcon name="heart" :size="20" :stroke="1.5" :filled="!!status.favourited" />
         <span v-if="(status.favouritesCount ?? 0) > 0" class="status-action__count">{{ formatCompactCount(status.favouritesCount) }}</span>
@@ -67,8 +77,8 @@ const guestHint = computed(() => (props.canInteract ? undefined : 'Sign in to in
         :aria-label="(status.repliesCount ?? 0) > 0 ? `Reply, ${formatCompactCount(status.repliesCount)}` : 'Reply'"
         :aria-disabled="isOpeningReply || !canInteract || undefined"
         :title="guestHint"
-        :disabled="isOpeningReply"
-        @click.stop="emit('reply')"
+        :disabled="!canInteract || isOpeningReply"
+        @click.stop="guardInteract(() => emit('reply'))"
       >
         <NeoIcon name="message" :size="20" :stroke="1.5" />
         <span v-if="(status.repliesCount ?? 0) > 0" class="status-action__count">{{ formatCompactCount(status.repliesCount) }}</span>
@@ -83,12 +93,13 @@ const guestHint = computed(() => (props.canInteract ? undefined : 'Sign in to in
           'status-action--boost-pop': boostPop,
           'status-action--locked': !canInteract,
         }"
+        :disabled="!canInteract || isBoosting"
         :aria-disabled="isBoosting || !canInteract || undefined"
         :title="guestHint"
         :aria-label="(status.reblogsCount ?? 0) > 0 ? `Repost, ${formatCompactCount(status.reblogsCount)}` : 'Repost'"
         :aria-haspopup="canInteract && !status.reblogged ? 'dialog' : undefined"
         :aria-pressed="!!status.reblogged"
-        @click.stop="!isBoosting && emit('boost')"
+        @click.stop="guardInteract(() => !isBoosting && emit('boost'))"
       >
         <NeoIcon name="reblog" :size="20" :stroke="1.5" />
         <span v-if="(status.reblogsCount ?? 0) > 0" class="status-action__count">{{ formatCompactCount(status.reblogsCount) }}</span>
@@ -113,11 +124,12 @@ const guestHint = computed(() => (props.canInteract ? undefined : 'Sign in to in
           'status-action--bookmark-pop': bookmarkPop,
           'status-action--locked': !canInteract,
         }"
+        :disabled="!canInteract || isBookmarking"
         :aria-disabled="isBookmarking || !canInteract || undefined"
         :title="guestHint"
         aria-label="Bookmark"
         :aria-pressed="!!status.bookmarked"
-        @click.stop="!isBookmarking && emit('bookmark')"
+        @click.stop="guardInteract(() => !isBookmarking && emit('bookmark'))"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" :fill="status.bookmarked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z" />

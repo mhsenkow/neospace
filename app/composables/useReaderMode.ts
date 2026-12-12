@@ -19,8 +19,24 @@ export interface ReaderArticle {
   readMinutes: number
 }
 
+const READER_FONT_SCALE_KEY = 'loomspace-reader-font-scale'
+
 const article = ref<ReaderArticle | null>(null)
 const fontScale = ref(1)
+
+function readStoredFontScale(): number {
+  if (typeof localStorage === 'undefined') return 1
+  try {
+    const raw = localStorage.getItem(READER_FONT_SCALE_KEY)
+    const n = raw ? Number(raw) : 1
+    if (!Number.isFinite(n)) return 1
+    return Math.min(1.4, Math.max(0.85, Math.round(n * 20) / 20))
+  } catch {
+    return 1
+  }
+}
+
+fontScale.value = readStoredFontScale()
 
 export function estimateReadingTime(plainText: string): { wordCount: number; readMinutes: number } {
   const words = plainText.trim().split(/\s+/).filter(Boolean).length
@@ -44,11 +60,17 @@ export function useReaderMode() {
 
   function closeReader() {
     article.value = null
-    fontScale.value = 1
   }
 
   function stepFontScale(delta: number) {
     fontScale.value = Math.min(1.4, Math.max(0.85, Math.round((fontScale.value + delta) * 20) / 20))
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(READER_FONT_SCALE_KEY, String(fontScale.value))
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   return {

@@ -317,7 +317,7 @@ definePageMeta({
         <footer class="login__footer">
           <p>New to the fediverse?</p>
           <div class="login__footer-links">
-            <NuxtLink v-if="!isAddMode" to="/">Just browse</NuxtLink>
+            <NuxtLink v-if="!isAddMode" to="/">Keep browsing</NuxtLink>
             <span v-if="!isAddMode" aria-hidden="true">·</span>
             <a href="https://joinmastodon.org/servers" target="_blank" rel="noopener">
               Create a free account

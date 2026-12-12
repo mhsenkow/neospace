@@ -8,7 +8,8 @@ import { useGroupsStore } from '~/stores/groups'
 import { useAlgorithmsStore } from '~/stores/algorithms'
 import { useToastStore } from '~/stores/toast'
 import { recipeTip } from '~/utils/algorithms'
-import { STARTER_PACKS, encodePackShare, buildPackShareUrl } from '~/utils/packs'
+import { STARTER_PACKS } from '~/utils/packs'
+import { usePackShare } from '~/composables/usePackShare'
 import { useSettingsStore } from '~/stores/settings'
 import { useAccountsManager } from '~/composables/useAccountsManager'
 import { useShellAppearance } from '~/composables/useShellAppearance'
@@ -67,73 +68,37 @@ const groupsShowAll = ref(false)
 const algorithmsShowAll = ref(false)
 const inboxMenuOpen = ref(false)
 const packMenuOpen = ref(false)
+const {
+  createPack: createPackFromSidebar,
+  renameActivePack,
+  duplicateActivePack,
+  deleteActivePack,
+  shareActivePack,
+} = usePackShare()
 
 const unusedStarters = computed(() => {
   const names = new Set(columnsStore.packs.map((p) => p.name.toLowerCase()))
   return STARTER_PACKS.filter((s) => !names.has(s.name.toLowerCase()))
 })
 
-const createPackFromSidebar = () => {
-  const name = window.prompt('Name this pack', `Pack ${columnsStore.packs.length + 1}`)
-  if (name === null) return
-  columnsStore.createPack(name.trim() || undefined)
-}
-
-const renameActivePack = () => {
-  const pack = columnsStore.activePack
-  if (!pack) return
-  const name = window.prompt('Rename pack', pack.name)
-  if (name === null) return
-  columnsStore.renamePack(pack.id, name)
+const onRenameActivePack = async () => {
+  await renameActivePack()
   packMenuOpen.value = false
 }
 
-const duplicateActivePack = () => {
-  const pack = columnsStore.activePack
-  if (!pack) return
-  const id = columnsStore.duplicatePack(pack.id)
-  if (!id) {
-    toastStore.show({ message: `You already have ${columnsStore.maxPacks} packs` })
-    return
-  }
-  columnsStore.switchPack(id)
+const onDuplicateActivePack = () => {
+  duplicateActivePack()
   packMenuOpen.value = false
 }
 
-const deleteActivePack = () => {
-  const pack = columnsStore.activePack
-  if (!pack || columnsStore.packs.length <= 1) return
-  if (!window.confirm(`Delete “${pack.name}”? This can’t be undone.`)) return
-  columnsStore.deletePack(pack.id)
+const onDeleteActivePack = async () => {
+  await deleteActivePack()
   packMenuOpen.value = false
 }
 
-const shareActivePack = async () => {
-  const pack = columnsStore.activePack
-  if (!pack) return
-  algorithmsStore.hydrate()
-  const active = instancesStore.activeAccount
-  const encoded = encodePackShare(pack, {
-    authorAcct: active?.user?.acct,
-    authorName: active?.user?.displayName || active?.user?.username,
-    algorithms: algorithmsStore.allRecipes,
-  })
-  const url = buildPackShareUrl(window.location.origin, encoded)
+const onShareActivePack = async () => {
+  await shareActivePack()
   packMenuOpen.value = false
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: pack.name, url, text: `LoomSpace pack: ${pack.name}` })
-      return
-    }
-  } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') return
-  }
-  try {
-    await navigator.clipboard.writeText(url)
-    toastStore.show({ message: 'Pack link copied' })
-  } catch {
-    toastStore.show({ message: 'Couldn’t copy pack link' })
-  }
 }
 
 const installStarter = (starterId: string) => {
@@ -274,6 +239,10 @@ watch(
     closeInboxMenu()
   },
 )
+
+onMounted(() => {
+  algorithmsStore.hydrate()
+})
 </script>
 
 <template>
@@ -308,7 +277,7 @@ watch(
           :size="20"
           :stroke="isActivity || boardColumnIs('notifications') ? 2 : 1.75"
         />
-        <span v-if="notifBadge" class="nav-badge nav-badge--corner" aria-hidden="true">{{ notifBadge }}</span>
+        <span v-if="notifBadge" class="nav-badge nav-badge--corner">{{ notifBadge }}</span>
       </button>
       <button
         type="button"
@@ -393,7 +362,7 @@ watch(
             :filled="inboxActive"
           />
           <span class="sidebar__label">Inbox</span>
-          <span v-if="inboxBadge" class="nav-badge" aria-hidden="true">{{ inboxBadge }}</span>
+          <span v-if="inboxBadge" class="nav-badge">{{ inboxBadge }}</span>
         </span>
         <template #items>
           <button
@@ -438,7 +407,7 @@ watch(
 
     <section v-if="!isDesk" class="sidebar__section" aria-labelledby="sidebar-tools-title">
       <div class="sidebar__section-head">
-        <h2 id="sidebar-tools-title" class="sidebar__section-title">Tools</h2>
+        <p id="sidebar-tools-title" class="sidebar__section-title" role="presentation">Tools</p>
         <a
           class="sidebar__section-action"
           :href="SUITE_TOOLS_MAP"
@@ -479,7 +448,7 @@ watch(
 
     <section class="sidebar__section" aria-labelledby="sidebar-packs-title">
       <div class="sidebar__section-head">
-        <h2 id="sidebar-packs-title" class="sidebar__section-title">Packs</h2>
+        <p id="sidebar-packs-title" class="sidebar__section-title" role="presentation">Packs</p>
         <button
           v-if="columnsStore.canAddPack"
           type="button"
@@ -516,21 +485,21 @@ watch(
         >
           <span class="sidebar__section-action">Manage</span>
           <template #items>
-            <button type="button" role="menuitem" @click="renameActivePack">Rename</button>
+            <button type="button" role="menuitem" @click="onRenameActivePack">Rename</button>
             <button
               type="button"
               role="menuitem"
               :disabled="!columnsStore.canAddPack"
-              @click="duplicateActivePack"
+              @click="onDuplicateActivePack"
             >
               Duplicate
             </button>
-            <button type="button" role="menuitem" @click="shareActivePack">Share link</button>
+            <button type="button" role="menuitem" @click="onShareActivePack">Share link</button>
             <button
               type="button"
               role="menuitem"
               :disabled="columnsStore.packs.length <= 1"
-              @click="deleteActivePack"
+              @click="onDeleteActivePack"
             >
               Delete
             </button>
@@ -559,7 +528,7 @@ watch(
 
     <section class="sidebar__section" aria-labelledby="sidebar-algorithms-title">
       <div class="sidebar__section-head">
-        <h2 id="sidebar-algorithms-title" class="sidebar__section-title">Algorithms</h2>
+        <p id="sidebar-algorithms-title" class="sidebar__section-title" role="presentation">Algorithms</p>
         <button
           type="button"
           class="sidebar__section-action"
@@ -611,7 +580,7 @@ watch(
       aria-labelledby="sidebar-groups-title"
     >
       <div class="sidebar__section-head">
-        <h2 id="sidebar-groups-title" class="sidebar__section-title">Groups</h2>
+        <p id="sidebar-groups-title" class="sidebar__section-title" role="presentation">Groups</p>
         <NuxtLink to="/groups" class="sidebar__section-action" aria-label="All groups">All</NuxtLink>
       </div>
 
@@ -673,7 +642,7 @@ watch(
 
     <section class="sidebar__section" aria-labelledby="sidebar-board-title">
       <div class="sidebar__section-head">
-        <h2 id="sidebar-board-title" class="sidebar__section-title">Board</h2>
+        <p id="sidebar-board-title" class="sidebar__section-title" role="presentation">Board</p>
       </div>
       <button
         type="button"
@@ -700,7 +669,7 @@ watch(
 
     <section class="sidebar__section sidebar__section--look" aria-labelledby="sidebar-look-title">
       <div class="sidebar__section-head">
-        <h2 id="sidebar-look-title" class="sidebar__section-title">Look</h2>
+        <p id="sidebar-look-title" class="sidebar__section-title" role="presentation">Look</p>
         <button
           type="button"
           class="sidebar__section-action"

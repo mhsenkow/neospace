@@ -71,7 +71,7 @@ export function useHorizontalRail(elRef: Ref<HTMLElement | null>) {
         // Items added or removed change scrollWidth without resizing the rail itself
         if (typeof MutationObserver !== 'undefined') {
           mo = new MutationObserver(update)
-          mo.observe(el, { childList: true })
+          mo.observe(el, { childList: true, subtree: true })
         }
       }
       update()

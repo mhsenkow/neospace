@@ -154,6 +154,8 @@ interface ColumnsState {
   deskDensity: DeskDensity
   /** Device-local: when set, only this column is shown (desktop); required in tabs mode */
   focusedColumnId: string | null
+  /** Restored when leaving tabs density via “Show all views” */
+  deskDensityBeforeTabs: DeskDensity | null
   /** Named boards (max MAX_PACKS); active pack mirrors `columns` */
   packs: FeedPack[]
   activePackId: string | null
@@ -162,7 +164,80 @@ interface ColumnsState {
 const STORAGE_KEY = 'neospace_columns_v2'
 const LEGACY_STORAGE_KEY = 'neospace_columns'
 const DESK_LAYOUT_KEY = 'neospace_desk_layout'
+const DESK_LAYOUT_V2_KEY = 'neospace_desk_layout_v2'
+const PROFILE_COLUMNS_MIGRATED_PREFIX = 'neospace_columns_profile_migrated:'
 const STORAGE_VERSION = 1
+
+let columnsStorageListenerBound = false
+let columnsStorageReloadTimer: ReturnType<typeof setTimeout> | null = null
+
+type DeskLayoutFile = {
+  v?: number
+  deskDensity?: string
+  deskDensityBeforeTabs?: string | null
+  /** Legacy single-bucket focus (migrated into focusByAccount) */
+  focusedColumnId?: string | null
+  focusByAccount?: Record<string, string | null>
+}
+
+function readDeskLayoutFile(): DeskLayoutFile {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(DESK_LAYOUT_V2_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as DeskLayoutFile
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    }
+    const legacy = localStorage.getItem(DESK_LAYOUT_KEY)
+    if (!legacy) return {}
+    const parsed = JSON.parse(legacy) as DeskLayoutFile
+    if (!parsed || typeof parsed !== 'object') return {}
+    return {
+      deskDensity: parsed.deskDensity,
+      focusedColumnId: parsed.focusedColumnId ?? null,
+    }
+  } catch {
+    return {}
+  }
+}
+
+function readDeskLayoutForAccount(accountKey: string): {
+  deskDensity: DeskDensity
+  deskDensityBeforeTabs: DeskDensity | null
+  focusedColumnId: string | null
+} {
+  const file = readDeskLayoutFile()
+  const bucket = accountKey || 'guest'
+  const focusByAccount = file.focusByAccount
+  let focused: string | null | undefined = focusByAccount?.[bucket]
+  if (focused === undefined && file.focusedColumnId) {
+    focused = file.focusedColumnId
+  }
+  const before = file.deskDensityBeforeTabs
+  return {
+    deskDensity: normalizeDeskDensity(file.deskDensity),
+    deskDensityBeforeTabs:
+      before === 'packed' || before === 'roomy' || before === 'tabs'
+        ? before
+        : null,
+    focusedColumnId: typeof focused === 'string' ? focused : null,
+  }
+}
+
+/** Undo toasts and confirm copy — recipe title, @peek handle, #group, etc. */
+export function columnChromeLabel(
+  c: ColumnConfig,
+  opts?: { algorithmName?: string },
+): string {
+  if (c.feedType === 'group' && c.groupTag) return `#${c.groupTag}`
+  if (c.feedType === 'algorithm' && c.algorithmId) {
+    return opts?.algorithmName?.trim() || 'Algorithm'
+  }
+  if (c.feedType === 'profile' && c.profileAcct) return `@${c.profileAcct}`
+  if (c.feedType === 'list' && c.listTitle) return c.listTitle
+  if (c.feedType === 'rss' && c.rssTitle) return c.rssTitle
+  return FEED_LABELS[c.feedType] || 'Column'
+}
 /** Profile metadata field name (visible on profile; compact value) */
 export const COLUMNS_PROFILE_FIELD = 'neospace_columns'
 /** Max independent timeline columns (desktop strip + mobile swipe) */
@@ -185,23 +260,6 @@ const FEED_TYPES: ColumnFeedType[] = [
   'notifications',
   'messages',
 ]
-
-function readDeskLayout(): { deskDensity: DeskDensity; focusedColumnId: string | null } {
-  if (typeof window === 'undefined') {
-    return { deskDensity: 'packed', focusedColumnId: null }
-  }
-  try {
-    const raw = localStorage.getItem(DESK_LAYOUT_KEY)
-    if (!raw) return { deskDensity: 'packed', focusedColumnId: null }
-    const parsed = JSON.parse(raw) as { deskDensity?: string; focusedColumnId?: string | null }
-    return {
-      deskDensity: normalizeDeskDensity(parsed.deskDensity),
-      focusedColumnId: typeof parsed.focusedColumnId === 'string' ? parsed.focusedColumnId : null,
-    }
-  } catch {
-    return { deskDensity: 'packed', focusedColumnId: null }
-  }
-}
 
 function normalizeFieldName(name: string) {
   return name.toLowerCase().replace(/[^a-z_]/g, '')
@@ -397,7 +455,7 @@ export function parseStoredLayout(raw: unknown): StoredLayoutMeta | null {
     updatedAt = typeof entry.updatedAt === 'number' ? entry.updatedAt : 0
     dirty = !!entry.dirty
   }
-  if (!list || !list.length || list.length > MAX_COLUMNS) return null
+  if (!list || !list.length) return null
   const columns = normalizeColumns(list)
   if (!columns.length) return null
   return { columns, updatedAt, dirty }
@@ -461,6 +519,9 @@ function writePacksBucket(accountKey: string, bucket: PacksBucket) {
     localStorage.setItem(PACKS_STORAGE_KEY, JSON.stringify({ v: 1, byAccount }))
   } catch (e) {
     logError('Failed to save packs:', e)
+    void import('~/utils/storageQuota').then(({ notifyStorageWriteFailure }) =>
+      notifyStorageWriteFailure('feed packs', e),
+    )
   }
 }
 
@@ -472,7 +533,7 @@ export const useColumnsStore = defineStore('columns', {
     layoutUpdatedAt: 0,
     packs: [],
     activePackId: null,
-    ...readDeskLayout(),
+    ...readDeskLayoutForAccount('guest'),
   }),
 
   getters: {
@@ -559,6 +620,9 @@ export const useColumnsStore = defineStore('columns', {
         localStorage.removeItem(LEGACY_STORAGE_KEY)
       } catch (e) {
         logError('Failed to save columns config:', e)
+        void import('~/utils/storageQuota').then(({ notifyStorageWriteFailure }) =>
+          notifyStorageWriteFailure('board layout', e),
+        )
       }
     },
 
@@ -717,13 +781,18 @@ export const useColumnsStore = defineStore('columns', {
     saveDeskLayout() {
       if (typeof window === 'undefined') return
       try {
-        localStorage.setItem(
-          DESK_LAYOUT_KEY,
-          JSON.stringify({
-            deskDensity: this.deskDensity,
-            focusedColumnId: this.focusedColumnId,
-          }),
-        )
+        const file = readDeskLayoutFile()
+        const key = this.storageBucketKey(this.accountKey)
+        const focusByAccount = { ...(file.focusByAccount || {}) }
+        focusByAccount[key] = this.focusedColumnId
+        const payload: DeskLayoutFile = {
+          v: 2,
+          deskDensity: this.deskDensity,
+          deskDensityBeforeTabs: this.deskDensityBeforeTabs,
+          focusByAccount,
+        }
+        localStorage.setItem(DESK_LAYOUT_V2_KEY, JSON.stringify(payload))
+        localStorage.removeItem(DESK_LAYOUT_KEY)
       } catch {
         /* ignore quota */
       }
@@ -739,6 +808,12 @@ export const useColumnsStore = defineStore('columns', {
     toggleDeskDensity() {
       const i = DESK_DENSITY_ORDER.indexOf(this.deskDensity)
       const next = DESK_DENSITY_ORDER[(i + 1) % DESK_DENSITY_ORDER.length]!
+      if (next === 'tabs' && this.deskDensity !== 'tabs') {
+        this.deskDensityBeforeTabs = this.deskDensity
+      }
+      if (this.deskDensity === 'tabs' && next !== 'tabs') {
+        this.deskDensityBeforeTabs = null
+      }
       this.deskDensity = next
       if (next === 'tabs') {
         this.focusedColumnId =
@@ -812,9 +887,10 @@ export const useColumnsStore = defineStore('columns', {
 
     toggleColumnFocus(columnId: string) {
       if (this.deskDensity === 'tabs') {
-        // Tabs mode: pin switches feeds; pressing again on the active tab exits to Roomy
+        // Tabs mode: pin switches feeds; “Show all views” restores pre-tabs density
         if (this.focusedColumnId === columnId) {
-          this.deskDensity = 'roomy'
+          this.deskDensity = this.deskDensityBeforeTabs || 'roomy'
+          this.deskDensityBeforeTabs = null
           this.focusedColumnId = null
         } else {
           this.focusedColumnId = columnId
@@ -939,6 +1015,14 @@ export const useColumnsStore = defineStore('columns', {
       this.persist()
     },
 
+    setListTitle(columnId: string, title: string) {
+      const col = this.columns.find((c) => c.id === columnId)
+      const clean = title.trim().slice(0, 80)
+      if (!col || col.feedType !== 'list' || !clean || col.listTitle === clean) return
+      col.listTitle = clean
+      this.persist()
+    },
+
     /**
      * Open (or focus) a Local column pinned to a public hostname — used by
      * Explore / InstancePreview "Add to board".
@@ -1027,13 +1111,12 @@ export const useColumnsStore = defineStore('columns', {
       this.saveDeskLayout()
 
       if (typeof window === 'undefined') return id
-      void import('./toast').then(({ useToastStore }) => {
-        const label =
-          removed.feedType === 'group' && removed.groupTag
-            ? `#${removed.groupTag}`
-            : removed.feedType === 'algorithm' && removed.algorithmId
-              ? 'Algorithm'
-              : FEED_LABELS[removed.feedType] || 'Column'
+      void import('./toast').then(async ({ useToastStore }) => {
+        const { useAlgorithmsStore } = await import('./algorithms')
+        const algo = removed.algorithmId
+          ? useAlgorithmsStore().getRecipe(removed.algorithmId)?.name
+          : undefined
+        const label = columnChromeLabel(removed, { algorithmName: algo })
         useToastStore().show({
           message: `Replaced ${label}`,
           actionLabel: 'Undo',
@@ -1085,13 +1168,12 @@ export const useColumnsStore = defineStore('columns', {
       this.persist()
 
       if (typeof window === 'undefined') return
-      void import('./toast').then(({ useToastStore }) => {
-        const label =
-          removed.feedType === 'group' && removed.groupTag
-            ? `#${removed.groupTag}`
-            : removed.feedType === 'algorithm' && removed.algorithmId
-              ? 'Algorithm'
-              : FEED_LABELS[removed.feedType] || 'Column'
+      void import('./toast').then(async ({ useToastStore }) => {
+        const { useAlgorithmsStore } = await import('./algorithms')
+        const algo = removed.algorithmId
+          ? useAlgorithmsStore().getRecipe(removed.algorithmId)?.name
+          : undefined
+        const label = columnChromeLabel(removed, { algorithmName: algo })
         useToastStore().show({
           message: `${label} removed`,
           actionLabel: 'Undo',
@@ -1118,8 +1200,36 @@ export const useColumnsStore = defineStore('columns', {
       feedParam?: string,
       opts?: { listTitle?: string; rssTitle?: string },
     ) {
+      if ((feedType === 'group' || feedType === 'algorithm') && !feedParam) return
+
       const column = this.columns.find((c) => c.id === columnId)
-      if (column) {
+      if (!column) return
+
+      if (isPanelFeed(feedType)) {
+        const existing = this.columns.find((c) => c.feedType === feedType && !c.profileAcct)
+        if (existing && existing.id !== columnId) {
+          this.setFocusedColumn(existing.id)
+          return
+        }
+      }
+
+      const pinParam =
+        feedType === 'local' || feedType === 'federated' || feedType === 'home'
+          ? feedParam ||
+            (column.instanceId
+              ? column.instanceId
+              : column.serverHost
+                ? `host:${column.serverHost}`
+                : undefined)
+          : feedParam
+
+      const duplicate = this.findColumn(feedType, pinParam)
+      if (duplicate && duplicate.id !== columnId) {
+        this.setFocusedColumn(duplicate.id)
+        return
+      }
+
+      {
         column.feedType = feedType
         column.groupTag = feedType === 'group' ? feedParam : undefined
         column.algorithmId = feedType === 'algorithm' ? feedParam : undefined
@@ -1262,15 +1372,56 @@ export const useColumnsStore = defineStore('columns', {
      * Load columns for the current identity.
      * Prefer profile field (cross-device), else per-account localStorage, else defaults.
      */
+    mergeFromStorage() {
+      const accountKey = this.accountKey || this.resolveAccountKey()
+      const fromLocal = this.loadLocal(accountKey)
+      if (fromLocal?.columns.length) {
+        this.columns = fromLocal.columns
+        this.layoutDirty = fromLocal.dirty
+        this.layoutUpdatedAt = fromLocal.updatedAt
+      }
+      const desk = readDeskLayoutForAccount(accountKey)
+      this.deskDensity = desk.deskDensity
+      this.deskDensityBeforeTabs = desk.deskDensityBeforeTabs
+      if (desk.focusedColumnId && this.columns.some((c) => c.id === desk.focusedColumnId)) {
+        this.focusedColumnId = desk.focusedColumnId
+      }
+      this.ensureTabsFocus()
+    },
+
+    /** Other tabs edited columns or desk layout — merge after a short debounce */
+    bindStorageListener() {
+      if (typeof window === 'undefined' || columnsStorageListenerBound) return
+      columnsStorageListenerBound = true
+      window.addEventListener('storage', (e) => {
+        if (e.key !== STORAGE_KEY && e.key !== DESK_LAYOUT_V2_KEY) return
+        if (e.newValue == null) return
+        if (columnsStorageReloadTimer) clearTimeout(columnsStorageReloadTimer)
+        columnsStorageReloadTimer = setTimeout(() => {
+          columnsStorageReloadTimer = null
+          this.mergeFromStorage()
+        }, 200)
+      })
+    },
+
     initialize() {
       const instancesStore = useInstancesStore()
       const accountKey = this.resolveAccountKey()
       this.accountKey = accountKey
+      this.bindStorageListener()
 
       const fromProfile = readColumnsFromFields(instancesStore.activeAccount?.user?.fields)
       const fromLocal = this.loadLocal(accountKey)
       const preferHome = instancesStore.hasAuthenticatedInstance
       const packsBucket = readPacksBucket(accountKey)
+      const profileMigrateKey = `${PROFILE_COLUMNS_MIGRATED_PREFIX}${this.storageBucketKey(accountKey)}`
+      const profileMigrated =
+        typeof window !== 'undefined' && !!localStorage.getItem(profileMigrateKey)
+
+      const desk = readDeskLayoutForAccount(accountKey)
+      this.deskDensity = desk.deskDensity
+      this.deskDensityBeforeTabs = desk.deskDensityBeforeTabs
+      this.focusedColumnId = desk.focusedColumnId
 
       const previous = this.columns
       const prevFocused = previous.find((c) => c.id === this.focusedColumnId)
@@ -1287,11 +1438,19 @@ export const useColumnsStore = defineStore('columns', {
         this.columns = fromLocal.columns
         this.layoutDirty = true
         this.layoutUpdatedAt = fromLocal.updatedAt
-      } else if (fromProfile?.length) {
-        this.columns = mergeViewModes(fromProfile, fromLocal?.columns || previous)
+      } else if (
+        fromProfile?.length &&
+        !fromLocal?.columns.length &&
+        !profileMigrated
+      ) {
+        // One-shot import from the public profile field, then never read it again
+        this.columns = mergeViewModes(fromProfile, previous)
         this.layoutDirty = false
-        this.layoutUpdatedAt = fromLocal?.updatedAt || Date.now()
+        this.layoutUpdatedAt = Date.now()
         this.saveToStorage({ markDirty: false })
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(profileMigrateKey, '1')
+        }
       } else if (fromLocal?.columns.length) {
         this.columns = fromLocal.columns
         this.layoutDirty = fromLocal.dirty

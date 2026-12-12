@@ -58,6 +58,11 @@ const togglePush = async () => {
   <section class="settings-section">
     <SettingsSectionHeader :category="settingsStore.currentCategory" />
 
+    <p v-if="nativeShell" class="settings-hint">
+      Activity push uses the web/PWA service worker today. Native push (APNs) for the iOS app is on the
+      roadmap — see <code>docs/NATIVE-APNS.md</code> in the repo.
+    </p>
+
     <SettingsSignedOut
       v-if="!instancesStore.hasAuthenticatedInstance"
       title="Notifications follow your account"
@@ -82,20 +87,23 @@ const togglePush = async () => {
       </button>
       <p v-if="error" class="settings-hint settings-hint--warn">{{ error }}</p>
 
-      <fieldset v-if="enabled" class="settings-push-alerts">
-        <legend class="settings-push-alerts__legend">Push alerts</legend>
+      <fieldset v-if="enabled" id="setting-push-alerts" class="settings-push-alerts">
+        <legend class="settings-subheading">Push alerts</legend>
         <label
           v-for="row in alertRows"
           :key="row.key"
-          class="settings-push-alerts__row"
+          class="settings-toggle"
         >
+          <div class="settings-toggle__info">
+            <span class="settings-toggle__label">{{ row.label }}</span>
+          </div>
           <input
             type="checkbox"
+            class="settings-checkbox"
             :checked="alertPrefs[row.key]"
             :disabled="busy"
             @change="toggleAlert(row.key)"
           >
-          <span>{{ row.label }}</span>
         </label>
       </fieldset>
     </div>
@@ -137,31 +145,14 @@ const togglePush = async () => {
 </template>
 
 <style scoped lang="scss">
+@use '~/assets/css/settingsPanel' as panel;
+
+@include panel.shared;
+
 .settings-push-alerts {
   margin: 0.85rem 0 0;
   padding: 0;
   border: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.settings-push-alerts__legend {
-  padding: 0;
-  font-size: 0.75rem;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--neo-text-muted);
-}
-
-.settings-push-alerts__row {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  font-size: 0.875rem;
-  color: var(--neo-text-primary);
-  cursor: pointer;
 }
 </style>
 

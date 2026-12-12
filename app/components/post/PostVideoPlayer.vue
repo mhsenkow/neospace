@@ -9,6 +9,7 @@
 import type { mastodon } from 'masto'
 import { gifvAutoplay } from '~/utils/gifvAutoplay'
 import { useSessionMediaMute } from '~/composables/useSessionMediaMute'
+import { useOverlayStore } from '~/stores/overlay'
 import { triggerHaptic } from '~/utils/nativeCapabilities'
 
 const props = withDefaults(
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 
 const vGifvAutoplay = gifvAutoplay
 const { muted, toggleMuted } = useSessionMediaMute()
+const overlayStore = useOverlayStore()
 
 const videoEl = ref<HTMLVideoElement | null>(null)
 const isPaused = ref(true)
@@ -43,6 +45,20 @@ const isGifv = computed(() => props.media.type === 'gifv')
 const effectiveMuted = computed(() => isGifv.value || muted.value)
 const progressPct = computed(() =>
   duration.value > 0 ? Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100)) : 0,
+)
+
+const scrubValueText = computed(() => {
+  if (!duration.value) return 'No duration'
+  return `${fmtTime(currentTime.value)} of ${fmtTime(duration.value)}`
+})
+
+watch(
+  () => overlayStore.lightbox.open,
+  (open) => {
+    if (!open) return
+    const el = videoEl.value
+    if (el && !el.paused) el.pause()
+  },
 )
 
 function fmtTime(sec: number): string {
@@ -138,6 +154,13 @@ function onScrubUp(e: PointerEvent) {
 function onScrubKeydown(e: KeyboardEvent) {
   const el = videoEl.value
   if (!el || !duration.value) return
+  if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault()
+    if (el.paused) void el.play().catch(() => {})
+    else el.pause()
+    flashGlyph()
+    return
+  }
   const step = e.shiftKey ? 10 : 5
   if (e.key === 'ArrowLeft') {
     e.preventDefault()
@@ -159,6 +182,15 @@ function openLightbox() {
   emit('open', props.media)
 }
 
+function onPlayerKeydown(e: KeyboardEvent) {
+  if (isGifv.value) return
+  if (e.target !== e.currentTarget) return
+  if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault()
+    togglePlay()
+  }
+}
+
 onUnmounted(() => {
   if (glyphTimer) clearTimeout(glyphTimer)
   if (holdTimer) clearTimeout(holdTimer)
@@ -169,10 +201,14 @@ onUnmounted(() => {
   <div
     class="pvp"
     :class="{ 'pvp--scrubbing': scrubbing }"
+    tabindex="0"
+    role="group"
+    :aria-label="isGifv ? 'Animated image player' : 'Video player'"
     @pointerdown="onPointerDown"
     @pointerup="endFastForward"
     @pointercancel="endFastForward"
     @pointerleave="endFastForward"
+    @keydown="onPlayerKeydown"
     @click.stop="togglePlay"
   >
     <video
@@ -219,7 +255,7 @@ onUnmounted(() => {
       type="button"
       class="pvp__mute"
       :aria-label="muted ? 'Unmute video' : 'Mute video'"
-      :aria-pressed="!muted"
+      :aria-pressed="muted"
       @click.stop="toggleMuted"
     >
       {{ muted ? 'Muted' : 'Sound' }}
@@ -245,6 +281,7 @@ onUnmounted(() => {
       :aria-valuemin="0"
       :aria-valuemax="Math.round(duration)"
       :aria-valuenow="Math.round(currentTime)"
+      :aria-valuetext="scrubValueText"
       tabindex="0"
       @pointerdown="onScrubDown"
       @pointermove="onScrubMove"

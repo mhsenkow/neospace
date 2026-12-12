@@ -97,9 +97,38 @@ const { onColumnDragStart, onColumnDragEnd, onColumnDragOver, onColumnDrop } = u
 </template>
 
 <style lang="scss" scoped>
+.column-header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem 0 0.35rem;
+  height: 48px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--neo-divider-hairline, var(--neo-border-color));
+  background: color-mix(in srgb, var(--neo-bg-primary) 84%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  position: relative;
+  z-index: 10;
+
+  @media (max-width: 1023px) {
+    display: none;
+  }
+}
+
 .column-header__title {
   flex: 1;
   min-width: 0;
+}
+
+:deep(.column-feed-label) {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--neo-chrome-label, var(--neo-text-primary));
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .column-drag-handle {

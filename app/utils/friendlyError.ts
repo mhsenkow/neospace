@@ -162,6 +162,19 @@ export function mapErrorToMessage(err: unknown): FriendlyError {
   }
 }
 
+/** Timeline / tag / public read paths — 422 means “signed-in only”, not bad form data. */
+export function mapTimelineReadError(err: unknown): FriendlyError {
+  const status = statusFrom(err)
+  if (status === 422) {
+    return {
+      title: 'Sign-in only timeline',
+      detail: 'This server only shows this timeline to signed-in people.',
+      retryable: false,
+    }
+  }
+  return mapErrorToMessage(err)
+}
+
 /** Compose / DM post failures — match status + context, never regex alone. */
 export function mapComposeError(
   err: unknown,

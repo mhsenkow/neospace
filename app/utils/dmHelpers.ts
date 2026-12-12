@@ -7,6 +7,7 @@ import { useConversationsStore } from '~/stores/conversations'
 import { useComposeSheetStore } from '~/stores/composeSheet'
 import { accountHandle } from '~/composables/useAccountSearch'
 import { clipGraphemes, stripHtml } from '~/utils/stripHtml'
+import { richDisplayName } from '~/utils/displayName'
 
 /** Exact 1:1 DM with this account — never fall back to a group thread */
 export function findExactOneToOne<T extends { accounts?: { id: string }[] | null }>(
@@ -77,6 +78,15 @@ export function participantLabel(c: mastodon.v1.Conversation): string {
     .map((a) => a.displayName || a.username)
     .filter(Boolean)
   return formatNameList(names) || 'Direct message'
+}
+
+/** Panel / portal rows — custom emoji display names as HTML */
+export function participantNamesHtml(c: mastodon.v1.Conversation): string {
+  if (isNoteToSelf(c)) return 'Note to self'
+  const accounts = c.accounts || []
+  if (!accounts.length) return 'Direct message'
+  if (accounts.length === 1) return richDisplayName(accounts[0]!)
+  return `${richDisplayName(accounts[0]!)} +${accounts.length - 1}`
 }
 
 export function participantAccts(c: mastodon.v1.Conversation): string {

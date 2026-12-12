@@ -35,6 +35,11 @@ const SPEED_ICONS: Record<EdwardSpeed, NeoIconName> = {
 }
 
 const edward = useEdwardStore()
+const lowMemoryDevice = computed(() => {
+  if (!import.meta.client) return false
+  const dm = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  return typeof dm === 'number' && dm > 0 && dm < 4
+})
 const stream = useEdwardStream()
 const router = useRouter()
 const rootEl = ref<HTMLElement | null>(null)
@@ -489,6 +494,11 @@ onUnmounted(() => {
           </ul>
         </div>
       </header>
+
+      <p v-if="lowMemoryDevice" class="edward-mode__low-memory" role="status">
+        Low-memory device — Edward uses a smaller stream and may pause 3D sooner. Close other tabs if
+        it feels sluggish.
+      </p>
 
       <!-- Desktop deck: big hero + earlier posts stacked below (five previews) -->
       <aside
@@ -2396,6 +2406,20 @@ onUnmounted(() => {
   .deck-row-leave-active {
     transition: none;
   }
+
+  .edward-mode__deck-hero-inner {
+    transition: none;
+  }
+}
+
+.edward-mode__low-memory {
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: #ffe566;
+  background: color-mix(in srgb, #ffe566 12%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, #ffe566 35%, transparent);
 }
 
 /* Why it's here — personal, source, then nuance */

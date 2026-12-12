@@ -100,34 +100,40 @@ export function useBoardNav() {
     fallback: RouteLocationRaw,
     feedParam?: string,
   ): Promise<boolean> => {
-    const match = columnsStore.findColumn(feedType, feedParam)
-    if (!match) {
+    const focusedId = columnsStore.focusExistingColumn(feedType, feedParam)
+    if (!focusedId) {
       await router.push(fallback)
       return false
     }
-    parkOnColumn(match.id)
+    parkOnColumn(focusedId)
     if (route.path !== '/') await router.push('/')
     return true
   }
 
-  /** Algorithms / Local / etc. — add if needed, then park on home. */
+  /** Algorithms / Local / etc. — add if needed, then park on home (no desktop shelf-focus). */
   const openBoardFeed = async (feedType: ColumnFeedType, feedParam?: string) => {
-    let id = columnsStore.ensureFocusedView(feedType, feedParam)
+    let id = columnsStore.findColumn(feedType, feedParam)?.id ?? null
     if (!id && columnsStore.columns.length >= columnsStore.maxColumns) {
-      // Board full — ask before replacing a column (never silently evict)
+      // Board full — ask before replacing a column (never silently evict Home)
       const { useOverlayStore } = await import('~/stores/overlay')
       const { useToastStore } = await import('~/stores/toast')
+      const { columnChromeLabel } = await import('~/stores/columns')
+      const { useAlgorithmsStore } = await import('~/stores/algorithms')
       const disposable =
-        columnsStore.columns.find((c) => c.feedType === 'profile' || c.feedType === 'search') ||
-        columnsStore.columns[columnsStore.columns.length - 1]
+        columnsStore.columns.find(
+          (c) =>
+            c.feedType !== 'home' &&
+            (c.feedType === 'profile' || c.feedType === 'search'),
+        ) ||
+        [...columnsStore.columns].reverse().find((c) => c.feedType !== 'home')
       if (!disposable || columnsStore.columns.length <= 1) {
         useToastStore().show({ message: 'Board is full — remove a column first' })
         return
       }
-      const label =
-        disposable.feedType === 'group' && disposable.groupTag
-          ? `#${disposable.groupTag}`
-          : disposable.feedType
+      const algo = disposable.algorithmId
+        ? useAlgorithmsStore().getRecipe(disposable.algorithmId)?.name
+        : undefined
+      const label = columnChromeLabel(disposable, { algorithmName: algo })
       const ok = await useOverlayStore().openConfirm({
         title: 'Board is full',
         body: `Replace “${label}” with this feed? You can undo from the toast.`,
@@ -135,8 +141,10 @@ export function useBoardNav() {
       })
       if (!ok) return
       id = columnsStore.replaceColumnWithView(disposable.id, feedType, feedParam)
+    } else if (!id) {
+      id = columnsStore.addColumn(feedType, feedParam) ?? null
     }
-    if (id) requestColumnJump(id)
+    if (id) parkOnColumn(id)
     if (route.path !== '/') await router.push('/')
   }
 

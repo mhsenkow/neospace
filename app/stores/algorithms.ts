@@ -85,8 +85,10 @@ function saveCustom(recipes: AlgorithmRecipe[]): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, recipes: custom }))
     return true
-  } catch {
-    // Quota / private mode — keep the in-memory recipe rather than failing the save
+  } catch (e) {
+    void import('~/utils/storageQuota').then(({ notifyStorageWriteFailure }) =>
+      notifyStorageWriteFailure('custom algorithms', e),
+    )
     return false
   }
 }
@@ -253,7 +255,15 @@ export const useAlgorithmsStore = defineStore('algorithms', {
     /** Returns null when the payload is new but all {@link MAX_CUSTOM} slots are used — never evicts silently */
     importPayload(payload: AlgorithmSharePayload): AlgorithmImportResult | null {
       this.hydrate()
-      const recipe = sharePayloadToRecipe(payload)
+      const instances = useInstancesStore()
+      const mapped: AlgorithmSharePayload = {
+        ...payload,
+        s:
+          payload.s === 'home' && !instances.hasAuthenticatedInstance
+            ? 'federated'
+            : payload.s,
+      }
+      const recipe = sharePayloadToRecipe(mapped)
       // Dedupe by identical rules, ranker and name
       const twin = this.recipes.find(
         (r) =>

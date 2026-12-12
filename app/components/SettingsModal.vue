@@ -42,6 +42,14 @@ const confirmDiscard = async () => {
 
 /** Phone/tablet: category list → panel drill-down (replaces icon rail). */
 const isNarrowSettings = useMediaQuery('(max-width: 768px)')
+const isCoarsePointer = useMediaQuery('(pointer: coarse)')
+const isGuestSettings = computed(() => !instancesStore.hasAuthenticatedInstance)
+const settingsCategoriesShown = computed(() =>
+  isGuestSettings.value
+    ? settingsStore.filteredCategories.filter((c) => c.id === 'appearance')
+    : settingsStore.filteredCategories,
+)
+const skipSearchAutofocus = computed(() => isNarrowSettings.value || isCoarsePointer.value)
 // open('humans') etc. should land on that panel on phones, not the category list
 const mobilePanelOpen = ref(settingsStore.openedToCategory)
 
@@ -80,17 +88,33 @@ const trySetCategory = async (categoryId: string) => {
 }
 
 watch(isOpen, (open) => {
-  if (open) mobilePanelOpen.value = settingsStore.openedToCategory
+  if (open) {
+    mobilePanelOpen.value = settingsStore.openedToCategory
+    if (isGuestSettings.value && settingsStore.activeCategory !== 'appearance') {
+      settingsStore.setCategory('appearance')
+    }
+  }
 })
 
 watch(isNarrowSettings, (narrow) => {
   if (!narrow) mobilePanelOpen.value = false
 })
 
+const settingsInitialFocus = computed(() =>
+  skipSearchAutofocus.value
+    ? '#settings-title, .settings-close, .settings-back'
+    : '.settings-search__input, .settings-close',
+)
+
 useFocusTrap(modalRef, isOpen, {
   onEscape: () => onSettingsEscape(),
-  initialFocus: '.settings-search__input, .settings-close',
+  initialFocus: settingsInitialFocus,
 })
+
+provide(
+  'settingsMobilePanel',
+  computed(() => isNarrowSettings.value && mobilePanelOpen.value),
+)
 
 watch(
   () => settingsStore.activeCategory,
@@ -165,7 +189,10 @@ watch(
               </button>
               <h1 id="settings-title" class="settings-title">{{ headerTitle }}</h1>
             </div>
-            <div v-if="!(isNarrowSettings && mobilePanelOpen)" class="settings-header__center">
+            <div
+              v-if="!(isNarrowSettings && mobilePanelOpen) && !isGuestSettings"
+              class="settings-header__center"
+            >
               <div class="settings-search">
                 <label class="sr-only" for="settings-search-input">Search settings</label>
                 <span class="settings-search__icon" aria-hidden="true">
@@ -192,7 +219,7 @@ watch(
             <!-- Sidebar / mobile category list -->
             <nav class="settings-sidebar" aria-label="Settings categories">
               <button
-                v-for="category in settingsStore.filteredCategories"
+                v-for="category in settingsCategoriesShown"
                 :key="category.id"
                 type="button"
                 :class="[
@@ -263,36 +290,50 @@ watch(
                 </button>
               </div>
 
-              <SettingsWhatsNew v-if="settingsStore.activeCategory === 'whats-new'" />
+              <template v-if="isGuestSettings">
+                <SettingsAppearancePanel
+                  v-if="settingsStore.activeCategory === 'appearance'"
+                  :open="isOpen"
+                  :mobile-panel-open="mobilePanelOpen"
+                />
+                <SettingsSignedOut
+                  v-else
+                  title="Sign in for account settings"
+                  body="Appearance is available while browsing as a guest. Everything else syncs from your Mastodon account after you sign in."
+                />
+              </template>
+              <template v-else>
+                <SettingsWhatsNew v-if="settingsStore.activeCategory === 'whats-new'" />
 
-              <SettingsProfilePanel
-                v-if="settingsStore.activeCategory === 'profile'"
-                v-model:dirty="profilePanelDirty"
-              />
+                <SettingsProfilePanel
+                  v-if="settingsStore.activeCategory === 'profile'"
+                  v-model:dirty="profilePanelDirty"
+                />
 
-              <SettingsPrivacyPanel
-                v-if="settingsStore.activeCategory === 'privacy'"
-                v-model:dirty="privacyPanelDirty"
-              />
+                <SettingsPrivacyPanel
+                  v-if="settingsStore.activeCategory === 'privacy'"
+                  v-model:dirty="privacyPanelDirty"
+                />
 
-              <SettingsNotificationsPanel v-if="settingsStore.activeCategory === 'notifications'" />
+                <SettingsNotificationsPanel v-if="settingsStore.activeCategory === 'notifications'" />
 
-              <SettingsAppearancePanel
-                v-if="settingsStore.activeCategory === 'appearance'"
-                :open="isOpen"
-                :mobile-panel-open="mobilePanelOpen"
-              />
+                <SettingsAppearancePanel
+                  v-if="settingsStore.activeCategory === 'appearance'"
+                  :open="isOpen"
+                  :mobile-panel-open="mobilePanelOpen"
+                />
 
-              <SettingsPostingPanel
-                v-if="settingsStore.activeCategory === 'posting'"
-                v-model:dirty="postingPanelDirty"
-              />
+                <SettingsPostingPanel
+                  v-if="settingsStore.activeCategory === 'posting'"
+                  v-model:dirty="postingPanelDirty"
+                />
 
-              <SettingsFiltersPanel v-if="settingsStore.activeCategory === 'filters'" />
+                <SettingsFiltersPanel v-if="settingsStore.activeCategory === 'filters'" />
 
-              <SettingsAccountPanel v-if="settingsStore.activeCategory === 'account'" />
+                <SettingsAccountPanel v-if="settingsStore.activeCategory === 'account'" />
 
-              <SettingsHumansPanel v-if="settingsStore.activeCategory === 'humans'" />
+                <SettingsHumansPanel v-if="settingsStore.activeCategory === 'humans'" />
+              </template>
             </div>
           </div>
         </div>

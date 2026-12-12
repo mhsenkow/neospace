@@ -209,9 +209,13 @@ const handleGhost = async () => {
 /** shape = block — Radical Edward “get out of my face” */
 const handleShape = async () => {
   if (!requireAuth() || shapeBusy.value || shaped.value) return
-  if (typeof window !== 'undefined' && !window.confirm(`Shape (block) @${acct.value}?`)) {
-    return
-  }
+  const ok = await useOverlayStore().openConfirm({
+    title: `Shape (block) @${acct.value}?`,
+    body: 'They won’t be able to follow you or see your posts, and you won’t see theirs.',
+    confirmLabel: 'Shape',
+    danger: true,
+  })
+  if (!ok) return
   shapeBusy.value = true
   const who = acct.value
   const whoKey = lookupAcct()

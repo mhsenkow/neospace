@@ -374,6 +374,14 @@ export const useNotificationsStore = defineStore('notifications', {
       this.persistLastReadMap()
     },
 
+    purgeLastReadForAccount(instanceId: string) {
+      if (!instanceId) return
+      const next = { ...this.lastReadByInstance }
+      delete next[instanceId]
+      this.lastReadByInstance = next
+      this.persistLastReadMap()
+    },
+
     syncDayAnchor() {
       this.dayAnchor = localDayKey()
     },

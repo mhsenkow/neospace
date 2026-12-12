@@ -6,7 +6,7 @@ import { useActiveBoardColumnId } from '~/composables/useBoardNav'
 const open = defineModel<boolean>('open', { default: false })
 
 const { boardPortal } = useBoardPortal()
-const { goHome } = useBoardNav()
+const { goHome, openFeedOrRoute } = useBoardNav()
 const route = useRoute()
 const isPhoneLandscape = usePhoneLandscape()
 const isSidebarShell = useSidebarShell()
@@ -43,6 +43,10 @@ const setViewMode = (mode: 'flow' | 'flip') => {
   const col = activeBoardColumn.value
   if (!col || !isTimelineFeed(col.feedType)) return
   columnsStore.setColumnViewMode(col.id, mode)
+}
+
+const openSearch = () => {
+  void openFeedOrRoute('search', '/explore')
 }
 </script>
 
@@ -95,7 +99,15 @@ const setViewMode = (mode: 'flow' | 'flip') => {
       Flick
     </button>
   </div>
-  <span v-else class="mobile-header__spacer" aria-hidden="true" />
+  <button
+    v-else
+    type="button"
+    class="mobile-header__btn mobile-header__btn--search"
+    aria-label="Search"
+    @click="openSearch"
+  >
+    <NeoIcon name="search" :size="20" :stroke="1.75" />
+  </button>
 </header>
 </template>
 

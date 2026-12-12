@@ -198,7 +198,7 @@
   --neo-z-modal-backdrop: #{vars.$z-index-modal-backdrop};
   --neo-z-modal: #{vars.$z-index-modal};
   // Confirm / report / lightbox open *from* modals — must win the tie
-  --neo-z-dialog-top: 1065;
+  --neo-z-dialog-top: calc(var(--neo-z-edward, 1090) + 20);
   --neo-z-popover: #{vars.$z-index-popover};
   --neo-z-tooltip: #{vars.$z-index-tooltip};
   --neo-z-toast: #{vars.$z-index-toast};
@@ -291,6 +291,13 @@ html[data-rail] {
 // follow it down. `translate` (not transform) so it never fights a component's
 // own transforms; each element declares its own transition.
 // Auto-hide only when the tab bar is bottom-docked (phone portrait)
+html.neo-install-promo-visible {
+  .notes-fab,
+  .compose-fab--peek {
+    display: none !important;
+  }
+}
+
 @media (max-width: #{vars.$bp-phone-max}) and (min-height: #{vars.$bp-phone-landscape-h + 1px}) {
   html.neo-nav-hidden {
     .notes-fab,
@@ -410,4 +417,9 @@ html[data-motion='still'] {
         var(--neo-main-pad-top, 0px)
     );
   }
+}
+
+// NeoConfirm / NeoReport must sit above fullscreen Edward (Wave G/H)
+body.edward-active {
+  --neo-z-dialog-top: calc(var(--neo-z-edward, 1090) + 15);
 }

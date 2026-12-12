@@ -43,11 +43,15 @@ function totalFolderStatusIds(list: BookmarkFolder[]): number {
 }
 
 function saveFolders(key: string, list: BookmarkFolder[]) {
-  if (typeof localStorage === 'undefined') return
+  if (typeof localStorage === 'undefined') return true
   try {
     localStorage.setItem(key, JSON.stringify(list.slice(0, 40)))
-  } catch {
-    /* ignore quota */
+    return true
+  } catch (e) {
+    void import('~/utils/storageQuota').then(({ notifyStorageWriteFailure }) =>
+      notifyStorageWriteFailure('bookmark folders', e),
+    )
+    return false
   }
 }
 
@@ -120,20 +124,50 @@ export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
     persist()
   }
 
-  function toggleStatusInFolder(folderId: string, statusId: string): boolean {
-    let added = false
+  function restoreFolder(folder: BookmarkFolder) {
+    if (folders.value.some((f) => f.id === folder.id)) return
+    if (folders.value.length >= 40) return
+    folders.value = [...folders.value, { ...folder, statusIds: [...folder.statusIds] }].sort(
+      (a, b) => a.createdAt - b.createdAt,
+    )
+    persist()
+  }
+
+  /** Drop folder entries for posts that are no longer bookmarked on this device. */
+  function pruneStatusIds(validIds: ReadonlySet<string>) {
+    if (!validIds.size) return
+    let changed = false
+    folders.value = folders.value.map((f) => {
+      const statusIds = f.statusIds.filter((id) => validIds.has(id))
+      if (statusIds.length === f.statusIds.length) return f
+      changed = true
+      return { ...f, statusIds }
+    })
+    if (changed) persist()
+  }
+
+  /** `added` | `removed`, or `null` when the global cap blocked an add */
+  function toggleStatusInFolder(
+    folderId: string,
+    statusId: string,
+  ): boolean | null {
+    let result: boolean | null = false
     folders.value = folders.value.map((f) => {
       if (f.id !== folderId) return f
       const exists = f.statusIds.includes(statusId)
       if (exists) {
+        result = false
         return { ...f, statusIds: f.statusIds.filter((s) => s !== statusId) }
       }
-      if (totalFolderStatusIds(folders.value) >= MAX_TOTAL_FOLDER_STATUS_IDS) return f
-      added = true
+      if (totalFolderStatusIds(folders.value) >= MAX_TOTAL_FOLDER_STATUS_IDS) {
+        result = null
+        return f
+      }
+      result = true
       return { ...f, statusIds: [statusId, ...f.statusIds].slice(0, MAX_IDS_PER_FOLDER) }
     })
-    persist()
-    return added
+    if (result !== null) persist()
+    return result
   }
 
   function foldersForStatus(statusId: string): BookmarkFolder[] {
@@ -152,6 +186,8 @@ export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
     createFolder,
     renameFolder,
     deleteFolder,
+    restoreFolder,
+    pruneStatusIds,
     toggleStatusInFolder,
     foldersForStatus,
     reloadFromStorage,

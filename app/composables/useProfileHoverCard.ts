@@ -8,6 +8,8 @@ import { ref } from 'vue'
 export interface HoverProfileTarget {
   account: mastodon.v1.Account
   anchorRect: { left: number; top: number; bottom: number; width: number }
+  /** Column that sourced the hover — multi-column peek lands here */
+  columnId?: string | null
 }
 
 const activeTarget = ref<HoverProfileTarget | null>(null)
@@ -15,7 +17,12 @@ let openTimer: ReturnType<typeof setTimeout> | null = null
 let closeTimer: ReturnType<typeof setTimeout> | null = null
 
 export function useProfileHoverCard() {
-  function scheduleOpen(account: mastodon.v1.Account, el: HTMLElement | null, delayMs = 350) {
+  function scheduleOpen(
+    account: mastodon.v1.Account,
+    el: HTMLElement | null,
+    delayMs = 350,
+    columnId?: string | null,
+  ) {
     if (typeof window === 'undefined' || !el) return
     // Pointer hover cards need hover media; keyboard focusin always allowed
     const fromKeyboard = delayMs === 0
@@ -31,6 +38,7 @@ export function useProfileHoverCard() {
       activeTarget.value = {
         account,
         anchorRect: { left: r.left, top: r.top, bottom: r.bottom, width: r.width },
+        columnId: columnId ?? null,
       }
     }
     if (fromKeyboard) {
@@ -40,8 +48,21 @@ export function useProfileHoverCard() {
     openTimer = setTimeout(open, delayMs)
   }
 
-  function onAuthorFocus(account: mastodon.v1.Account, el: HTMLElement | null) {
-    scheduleOpen(account, el, 0)
+  function onAuthorFocus(
+    account: mastodon.v1.Account,
+    el: HTMLElement | null,
+    columnId?: string | null,
+  ) {
+    scheduleOpen(account, el, 0, columnId)
+  }
+
+  function repositionAnchor(el: HTMLElement | null) {
+    if (!activeTarget.value || !el) return
+    const r = el.getBoundingClientRect()
+    activeTarget.value = {
+      ...activeTarget.value,
+      anchorRect: { left: r.left, top: r.top, bottom: r.bottom, width: r.width },
+    }
   }
 
   function onAuthorBlur() {
@@ -83,5 +104,6 @@ export function useProfileHoverCard() {
     closeNow,
     onAuthorFocus,
     onAuthorBlur,
+    repositionAnchor,
   }
 }

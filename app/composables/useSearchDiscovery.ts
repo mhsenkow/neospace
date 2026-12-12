@@ -131,7 +131,7 @@ export function useSearchDiscovery(opts: {
   const loadPosts = () =>
     fetchSlice(
       'posts',
-      async ({ client, url }) => withOrigin(await client.v1.trends.statuses.list({ limit: 12 }), url),
+      async ({ client, url }) => withOrigin(await client.v1.trends.statuses.list({ limit: 20 }), url),
       (v) => (trendingPosts.value = v),
     )
 

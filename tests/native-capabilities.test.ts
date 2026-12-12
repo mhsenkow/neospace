@@ -12,5 +12,11 @@ describe('Subject 18: Capacitor iOS Universal Links & Native Capabilities', () =
     )
     expect(resolveUniversalLinkPath('javascript:alert(1)')).toBeNull()
     expect(resolveUniversalLinkPath('https://neospace.ibm.io/unknown/path')).toBeNull()
+    expect(resolveUniversalLinkPath('loomspace://messages')).toBe('/messages')
+    expect(resolveUniversalLinkPath('loomspace://profile?user=alice')).toBe('/profile?user=alice')
+    expect(resolveUniversalLinkPath('https://neospace.ibm.io/algorithms/foo')).toBe('/algorithms/foo')
+    expect(resolveUniversalLinkPath('https://neospace.ibm.io/notifications#abc')).toBe(
+      '/notifications#abc',
+    )
   })
 })

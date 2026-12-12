@@ -5,6 +5,8 @@
  */
 import { useInstancesStore } from '~/stores/instances'
 import { isNativeShell } from '~/utils/nativeShell'
+import { mapErrorToMessage } from '~/utils/friendlyError'
+import { clearPushPrefsIdb, syncPushPrefsToIdb } from '~/utils/pushPrefsIdb'
 
 const STORAGE_KEY_LEGACY = 'neo-web-push-enabled'
 const STORAGE_KEY_V2 = 'neo-web-push-accounts-v2'
@@ -70,6 +72,7 @@ function writeAlertPrefsMap(map: Record<string, PushAlertPrefs>) {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(map))
+    void syncPushPrefsToIdb(map, readAccountMap())
   } catch {
     /* ignore */
   }
@@ -93,8 +96,43 @@ function writeAccountMap(map: Record<string, boolean>) {
     const anyOn = Object.values(map).some(Boolean)
     if (anyOn) localStorage.setItem(STORAGE_KEY_LEGACY, '1')
     else localStorage.removeItem(STORAGE_KEY_LEGACY)
+    void syncPushPrefsToIdb(readAlertPrefsMap(), map)
   } catch {
     /* ignore */
+  }
+}
+
+export async function scrubWebPushForAccount(accountId: string) {
+  const map = readAccountMap()
+  delete map[accountId]
+  writeAccountMap(map)
+  const alerts = readAlertPrefsMap()
+  delete alerts[accountId]
+  writeAlertPrefsMap(alerts)
+  if (!Object.values(map).some(Boolean)) {
+    await clearPushPrefsIdb()
+  }
+}
+
+export async function disableWebPushCompletely() {
+  writeAccountMap({})
+  writeAlertPrefsMap({})
+  await clearPushPrefsIdb()
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(STORAGE_KEY_LEGACY)
+    } catch {
+      /* ignore */
+    }
+  }
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready
+      const sub = await reg.pushManager.getSubscription()
+      if (sub) await sub.unsubscribe()
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -244,7 +282,7 @@ export function useWebPush() {
       writeAccountMap(map)
       return true
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Couldn’t enable push'
+      error.value = mapErrorToMessage(e).detail || 'Couldn’t enable push'
       return false
     } finally {
       busy.value = false
@@ -277,7 +315,7 @@ export function useWebPush() {
       }
       return true
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Couldn’t disable push'
+      error.value = mapErrorToMessage(e).detail || 'Couldn’t disable push'
       return false
     } finally {
       busy.value = false
@@ -296,6 +334,7 @@ export function useWebPush() {
 
   if (import.meta.client) {
     refreshSupport()
+    void syncPushPrefsToIdb(readAlertPrefsMap(), readAccountMap())
     watch(() => instances.activeAccountId, () => refreshSupport())
   }
 

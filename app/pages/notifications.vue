@@ -27,6 +27,8 @@ const loadTrigger = ref<HTMLElement | null>(null)
 const sortMenuOpen = ref(false)
 const actionsMenuOpen = ref(false)
 const searchQuery = ref('')
+/** When several accounts are linked, hide other servers' rows */
+const accountOnly = ref(false)
 /** Filtering does per-row work — debounce keystrokes */
 const findQuery = useDebouncedValue(searchQuery, 150)
 let observer: IntersectionObserver | null = null
@@ -113,18 +115,36 @@ const notifMatchesQuery = (notif: {
   return name.includes(q) || action.includes(q) || plainTextLowerOf(notif.status).includes(q)
 }
 
-const filteredGrouped = computed(() => {
-  const q = findQuery.value.trim()
-  if (!q) return grouped.value
+const scopedGrouped = computed(() => {
+  if (!accountOnly.value) return grouped.value
+  const activeId = instancesStore.activeAccountId
+  if (!activeId) return grouped.value
   const out: typeof grouped.value = {}
   for (const label of groupOrder.value) {
     const items = grouped.value[label]
+    if (!items?.length) continue
+    const hit = items.filter((n) => n._instanceId === activeId)
+    if (hit.length) out[label] = hit
+  }
+  return out
+})
+
+const filteredGrouped = computed(() => {
+  const q = findQuery.value.trim()
+  if (!q) return scopedGrouped.value
+  const out: typeof grouped.value = {}
+  for (const label of groupOrder.value) {
+    const items = scopedGrouped.value[label]
     if (!items?.length) continue
     const hit = items.filter(notifMatchesQuery)
     if (hit.length) out[label] = hit
   }
   return out
 })
+
+const showAccountOnlyToggle = computed(
+  () => instancesStore.authenticatedInstances.length > 1,
+)
 
 const visibleGroups = computed(() =>
   groupOrder.value.filter(g => filteredGrouped.value[g]?.length)
@@ -134,22 +154,29 @@ const filteredNotifCount = computed(() =>
   visibleGroups.value.reduce((n, g) => n + (filteredGrouped.value[g]?.length || 0), 0)
 )
 
-const notifGroupEntries = computed(() =>
-  visibleGroups.value.map((label) => ({
-    key: label,
-    label,
-    items: filteredGrouped.value[label] || [],
-  })),
-)
+type NotifFlatRow =
+  | { kind: 'header'; key: string; label: string }
+  | { kind: 'item'; key: string; notif: (typeof filteredGrouped.value)[string][number] }
+
+const notifFlatRows = computed(() => {
+  const rows: NotifFlatRow[] = []
+  for (const label of visibleGroups.value) {
+    const items = filteredGrouped.value[label]
+    if (!items?.length) continue
+    rows.push({ kind: 'header', key: `hdr-${label}`, label })
+    for (const notif of items) rows.push({ kind: 'item', key: notif._key, notif })
+  }
+  return rows
+})
 
 const {
   range: notifWindowRange,
-  visibleItems: windowedNotifGroups,
+  visibleItems: windowedNotifRows,
   onContainerScroll: onNotifWindowScroll,
-} = useFeedWindow(notifGroupEntries, {
-  threshold: 24,
-  overscan: 2,
-  estimatedHeight: 360,
+} = useFeedWindow(notifFlatRows, {
+  threshold: 48,
+  overscan: 10,
+  estimatedHeight: 88,
 })
 
 const bindNotifScroll = () => {
@@ -173,8 +200,18 @@ const searchStatusText = computed(() => {
   const q = findQuery.value.trim()
   if (!q) return ''
   const n = filteredNotifCount.value
-  if (!n) return `No activity matches “${q}”.`
-  return `${n} match${n === 1 ? '' : 'es'} for “${q}”.`
+  if (!n) {
+    const more =
+      notificationsStore.hasMore && !notificationsStore.isLoadingMore
+        ? ' Older activity may still be loading — scroll for more.'
+        : ''
+    return `No activity matches “${q}”.${more}`
+  }
+  const unloaded =
+    notificationsStore.hasMore && !notificationsStore.isLoadingMore
+      ? ' · Search only covers loaded activity'
+      : ''
+  return `${n} match${n === 1 ? '' : 'es'} for “${q}”${unloaded}.`
 })
 
 const selectFilter = (key: NotificationFilterType) => {
@@ -488,16 +525,17 @@ const hashNotifId = computed(() => {
 const scrollToHashNotif = async () => {
   const target = hashNotifId.value
   if (!target || !canView.value) return
-  const row = notificationsStore.notifications.find((n) => n.id === target)
-  if (!row) {
-    if (notificationsStore.hasMore && !notificationsStore.isLoadingMore) {
-      notificationsStore.loadMore()
+  for (let attempt = 0; attempt < 48; attempt++) {
+    const row = notificationsStore.notifications.find((n) => n.id === target)
+    if (row) {
+      await nextTick()
+      document.getElementById(`notif-${target}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
     }
-    return
+    if (!notificationsStore.hasMore || notificationsStore.isLoadingMore) break
+    await notificationsStore.loadMore()
+    await nextTick()
   }
-  await nextTick()
-  const el = document.getElementById(`notif-${target}`)
-  el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
 watch(hashNotifId, () => void scrollToHashNotif(), { flush: 'post' })
@@ -573,8 +611,8 @@ const chromeTitle = computed(() => {
     <!-- Not authenticated -->
     <div v-if="!canView" class="notif-empty">
       <div class="notif-empty__icon"><NeoIcon name="lock" :size="32" :stroke="1.5" /></div>
-      <h2 class="notif-empty__title">Activity</h2>
-      <p class="notif-empty__desc">Sign in to see activity.</p>
+      <h2 class="notif-empty__title">Sign in to see activity</h2>
+      <p class="notif-empty__desc">Mentions, likes, boosts, and follows from your servers show up here.</p>
       <NuxtLink to="/login" class="notif-empty__cta">Sign in</NuxtLink>
     </div>
 
@@ -603,6 +641,10 @@ const chromeTitle = computed(() => {
           id-prefix="notif-tabs"
           aria-label="Filter activity"
         />
+        <label v-if="showAccountOnlyToggle" class="notif-account-only">
+          <input v-model="accountOnly" type="checkbox" />
+          <span>This account only</span>
+        </label>
         <p
           v-if="searchStatusText"
           class="notif-search-status"
@@ -683,11 +725,13 @@ const chromeTitle = computed(() => {
           aria-hidden="true"
           :style="{ height: `${notifWindowRange.topSpacerPx}px` }"
         />
-        <div v-for="entry in windowedNotifGroups" :key="entry.item.key" class="notif-group">
-          <h2 class="notif-group__label">{{ entry.item.label }}</h2>
-          <div class="notif-group__items">
+        <template v-for="entry in windowedNotifRows" :key="entry.item.key">
+          <h2 v-if="entry.item.kind === 'header'" class="notif-group__label">
+            {{ entry.item.label }}
+          </h2>
+          <template v-else>
             <article
-              v-for="notif in entry.item.items"
+              v-for="notif in [entry.item.notif]"
               :id="`notif-${notif.id}`"
               :key="notif._key"
               class="notif-item"
@@ -847,8 +891,8 @@ const chromeTitle = computed(() => {
                 <NeoIcon name="x" :size="14" :stroke="2" />
               </button>
             </article>
-          </div>
-        </div>
+          </template>
+        </template>
 
         <div
           v-if="notifWindowRange.bottomSpacerPx > 0"
@@ -900,6 +944,19 @@ const chromeTitle = computed(() => {
 
   @media (min-width: 1024px) {
     padding: 0 1.5rem;
+  }
+}
+
+.notif-account-only {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--neo-text-secondary);
+
+  input {
+    margin: 0;
   }
 }
 

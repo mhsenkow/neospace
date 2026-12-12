@@ -13,7 +13,6 @@ export function useColumnDnd(
 ) {
   const onColumnDragStart = (e: DragEvent) => {
     if (!canReorder()) return
-    e.dataTransfer?.setData('text/plain', columnId())
     e.dataTransfer?.setData(COLUMN_MIME, columnId())
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
     emit('column-drag-start', columnId())

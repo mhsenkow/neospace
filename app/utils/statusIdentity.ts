@@ -1,14 +1,13 @@
-/**
- * Cross-instance status identity — same post can have different local ids.
- */
-export function statusIdentity(
-  status: {
-    id: string
-    uri?: string | null
-    url?: string | null
-    _instanceUrl?: string | null
-  },
-): string {
+type StatusIdentityInput = {
+  id: string
+  uri?: string | null
+  url?: string | null
+  _instanceUrl?: string | null
+}
+
+const identityCache = new WeakMap<object, string>()
+
+function computeStatusIdentity(status: StatusIdentityInput): string {
   const raw = status.uri || status.url
   if (raw) {
     try {
@@ -33,6 +32,21 @@ export function statusIdentity(
   }
 
   return id
+}
+
+/**
+ * Cross-instance status identity — same post can have different local ids.
+ * Memoized per status object (WeakMap) so polls don’t re-parse URIs for 400 rows.
+ */
+export function statusIdentity(status: StatusIdentityInput): string {
+  if (status && typeof status === 'object') {
+    const cached = identityCache.get(status)
+    if (cached !== undefined) return cached
+    const key = computeStatusIdentity(status)
+    identityCache.set(status, key)
+    return key
+  }
+  return computeStatusIdentity(status)
 }
 
 /** Stable list key — computed once when statuses enter the column store. */

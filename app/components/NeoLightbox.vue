@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useOverlayStore } from '~/stores/overlay'
 import { useToastStore } from '~/stores/toast'
 import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
+import { useSessionMediaMute } from '~/composables/useSessionMediaMute'
 import {
   blurhashPalette,
   focusToCssPercent,
@@ -16,6 +17,7 @@ const toastStore = useToastStore()
 const route = useRoute()
 const router = useRouter()
 const prefersReducedMotion = usePrefersReducedMotion()
+const { muted: sessionMuted } = useSessionMediaMute()
 const rootRef = ref<HTMLElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
 const isOpen = computed(() => overlay.lightbox.open)
@@ -46,7 +48,13 @@ const currentMediaType = computed(
 const isVideoSlide = computed(
   () => currentMediaType.value === 'video' || currentMediaType.value === 'gifv',
 )
-const viewerAriaLabel = computed(() => (isVideoSlide.value ? 'Video viewer' : 'Media viewer'))
+const isAudioSlide = computed(() => currentMediaType.value === 'audio')
+const viewerAriaLabel = computed(() => {
+  if (isAudioSlide.value) return 'Audio player'
+  if (isVideoSlide.value) return 'Video viewer'
+  return 'Media viewer'
+})
+const captionDescId = 'neo-lightbox-caption-desc'
 
 const currentSlideShareUrl = computed(() => {
   if (!hasGallery.value) return null
@@ -58,7 +66,7 @@ type RouteQuerySnapshot = Record<string, string | null | (string | null)[]>
 let routeQueryBeforeLightbox: RouteQuerySnapshot | null = null
 
 const syncSlideRouteQuery = () => {
-  if (!import.meta.client || !overlay.lightbox.open || !hasGallery.value) return
+  if (!import.meta.client || !overlay.lightbox.open) return
   const item = overlay.lightbox.items[overlay.lightbox.index]
   const mediaId = item?.meta?.mediaId
   if (!mediaId) return
@@ -139,6 +147,14 @@ watch(
   { immediate: true },
 )
 
+watch(loadState, async (state) => {
+  if (state !== 'error') return
+  await nextTick()
+  rootRef.value
+    ?.querySelector<HTMLElement>('.neo-lightbox__error a[href], .neo-lightbox__error button')
+    ?.focus()
+})
+
 const positionLabel = computed(() => {
   if (!hasGallery.value) return ''
   return `${overlay.lightbox.index + 1} of ${overlay.lightbox.items.length}`
@@ -193,7 +209,7 @@ const zoomBy = (delta: number, clientX?: number, clientY?: number) => {
 }
 
 const onWheel = (e: WheelEvent) => {
-  if (!overlay.lightbox.open || isVideoSlide.value) return
+  if (!overlay.lightbox.open || isVideoSlide.value || prefersReducedMotion.value) return
   e.preventDefault()
   const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
   zoomBy(factor, e.clientX, e.clientY)
@@ -204,6 +220,7 @@ let lastTapX = 0
 let lastTapY = 0
 
 const onDoubleActivate = (clientX: number, clientY: number) => {
+  if (prefersReducedMotion.value) return
   if (scale.value > 1.05) resetTransform()
   else zoomAt(DOUBLE_TAP_SCALE, clientX, clientY)
 }
@@ -243,10 +260,8 @@ watch(
       window.addEventListener('keydown', onKeydown)
       showHud.value = false
       copiedNote.value = ''
-      if (hasGallery.value) {
-        routeQueryBeforeLightbox = { ...route.query }
-        syncSlideRouteQuery()
-      }
+      routeQueryBeforeLightbox = { ...route.query }
+      syncSlideRouteQuery()
     } else {
       window.removeEventListener('keydown', onKeydown)
       resetTransform()
@@ -257,9 +272,9 @@ watch(
 )
 
 watch(
-  () => [overlay.lightbox.open, overlay.lightbox.index, hasGallery.value] as const,
+  () => [overlay.lightbox.open, overlay.lightbox.index] as const,
   ([open]) => {
-    if (open && hasGallery.value) syncSlideRouteQuery()
+    if (open) syncSlideRouteQuery()
   },
 )
 
@@ -313,6 +328,9 @@ const pointerMid = () => {
 
 const onPointerDown = (e: PointerEvent) => {
   if ((e.target as HTMLElement | null)?.closest('button, .neo-lightbox__alt, .neo-lightbox__hud, a')) {
+    return
+  }
+  if (prefersReducedMotion.value && !isVideoSlide.value) {
     return
   }
   if (isVideoSlide.value) {
@@ -554,6 +572,7 @@ const onImgLoad = (e: Event) => {
       role="dialog"
       aria-modal="true"
       :aria-label="viewerAriaLabel"
+      :aria-describedby="caption ? captionDescId : undefined"
       @click="onBackdropClick"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
@@ -615,6 +634,17 @@ const onImgLoad = (e: Event) => {
             controls
             playsinline
             autoplay
+            :muted="sessionMuted"
+            @loadeddata="loadState = 'loaded'"
+            @error="loadState = 'error'"
+          />
+          <audio
+            v-else-if="isAudioSlide"
+            :key="overlay.lightbox.src"
+            class="neo-lightbox__audio"
+            :src="overlay.lightbox.src"
+            controls
+            autoplay
             @loadeddata="loadState = 'loaded'"
             @error="loadState = 'error'"
           />
@@ -637,7 +667,11 @@ const onImgLoad = (e: Event) => {
           />
         </div>
         <!-- Alt text is for everyone, not just screen readers -->
-        <figcaption v-if="caption && !showHud" class="neo-lightbox__alt">
+        <figcaption
+          v-if="caption && !showHud"
+          :id="captionDescId"
+          class="neo-lightbox__alt"
+        >
           {{ caption }}
         </figcaption>
       </figure>
@@ -652,9 +686,10 @@ const onImgLoad = (e: Event) => {
       </button>
 
       <div
+        v-show="!zenMode"
         class="neo-lightbox__tools"
         role="toolbar"
-        :aria-label="isVideoSlide ? 'Video tools' : 'Media tools'"
+        :aria-label="isVideoSlide ? 'Video tools' : isAudioSlide ? 'Audio tools' : 'Media tools'"
       >
         <button
           type="button"
@@ -670,6 +705,7 @@ const onImgLoad = (e: Event) => {
           type="button"
           class="neo-lightbox__tool"
           :aria-pressed="showHud"
+          :aria-label="showHud ? 'Hide image details' : 'Show image details'"
           :title="showHud ? 'Hide details (I)' : 'Show details (I)'"
           @click="showHud = !showHud"
         >
@@ -748,6 +784,7 @@ const onImgLoad = (e: Event) => {
               v-if="caption || overlay.lightbox.alt"
               type="button"
               class="neo-lightbox__tool neo-lightbox__tool--sm"
+              aria-label="Copy alt text"
               @click="copyAlt"
             >
               Copy
@@ -1183,10 +1220,21 @@ const onImgLoad = (e: Event) => {
   .neo-lightbox__alt,
   .neo-lightbox__nav,
   .neo-lightbox__counter,
-  .neo-lightbox__close {
+  .neo-lightbox__tools {
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s ease;
   }
+
+  .neo-lightbox__close {
+    opacity: 0.45;
+    pointer-events: auto;
+  }
+}
+
+.neo-lightbox__audio {
+  width: min(92vw, 480px);
+  margin: auto;
+  display: block;
 }
 </style>

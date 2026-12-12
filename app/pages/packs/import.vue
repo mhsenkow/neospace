@@ -6,6 +6,8 @@
 import { useAlgorithmsStore } from '~/stores/algorithms'
 import { useColumnsStore, FEED_LABELS, type ColumnFeedType } from '~/stores/columns'
 import { useToastStore } from '~/stores/toast'
+import { useInstancesStore } from '~/stores/instances'
+import { remapPackForGuest } from '~/utils/importGuest'
 import { recipeToSharePayload } from '~/utils/algorithms'
 import {
   packShareToFeedPack,
@@ -24,6 +26,7 @@ const router = useRouter()
 const algorithms = useAlgorithmsStore()
 const columnsStore = useColumnsStore()
 const toast = useToastStore()
+const instancesStore = useInstancesStore()
 
 const raw = computed(() => {
   const q = route.query.p
@@ -85,7 +88,8 @@ async function installAsPack() {
   if (!payload.value) return
   importing.value = true
   try {
-    const { pack, algorithms: recipes } = packShareToFeedPack(payload.value)
+    const { pack: rawPack, algorithms: recipes } = packShareToFeedPack(payload.value)
+    const pack = remapPackForGuest(rawPack, instancesStore.hasAuthenticatedInstance)
     const idMap = new Map<string, string>()
     for (const recipe of recipes) {
       const result = algorithms.importPayload(recipeToSharePayload(recipe))
@@ -114,7 +118,8 @@ async function addFeedsToCurrent() {
   if (!payload.value) return
   importing.value = true
   try {
-    const { pack, algorithms: recipes } = packShareToFeedPack(payload.value)
+    const { pack: rawPack, algorithms: recipes } = packShareToFeedPack(payload.value)
+    const pack = remapPackForGuest(rawPack, instancesStore.hasAuthenticatedInstance)
     const idMap = new Map<string, string>()
     for (const recipe of recipes) {
       const result = algorithms.importPayload(recipeToSharePayload(recipe))

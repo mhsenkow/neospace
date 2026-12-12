@@ -279,6 +279,24 @@ export const useConversationsStore = defineStore('conversations', {
       return () => this.stopLiveRefresh()
     },
 
+    /** Logout / session end — clear polling even if consumers weren't balanced. */
+    haltLiveRefresh() {
+      pollConsumers = 0
+      if (pollTimer) {
+        clearTimeout(pollTimer)
+        pollTimer = null
+      }
+      if (focusHandler) {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', focusHandler)
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('focus', focusHandler)
+        }
+        focusHandler = null
+      }
+    },
+
     stopLiveRefresh() {
       pollConsumers = Math.max(0, pollConsumers - 1)
       if (pollConsumers > 0) return

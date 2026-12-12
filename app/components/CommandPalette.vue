@@ -50,7 +50,7 @@ interface CommandItem {
 }
 
 const commands = computed<CommandItem[]>(() => {
-  const base: CommandItem[] = [
+  let base: CommandItem[] = [
     {
       id: 'compose',
       label: 'New post / thread',
@@ -156,6 +156,10 @@ const commands = computed<CommandItem[]>(() => {
       keywords: `preferences ${cat.description}`,
       run: () => settingsStore.open(cat.id),
     })
+  }
+
+  if (instancesStore.isAuthenticated) {
+    base = base.filter((c) => c.id !== 'sign-in')
   }
 
   return base
@@ -273,7 +277,7 @@ function onInputKeydown(e: KeyboardEvent) {
   position: fixed;
   inset: 0;
   z-index: var(--neo-z-modal, 1200);
-  background: color-mix(in srgb, #000 45%, transparent);
+  background: var(--neo-scrim);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-start;
@@ -310,7 +314,16 @@ function onInputKeydown(e: KeyboardEvent) {
   color: var(--neo-text-primary);
   font: inherit;
   font-size: 0.9375rem;
-  outline: none;
+
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--neo-focus, var(--neo-accent));
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 .cmdk-list {

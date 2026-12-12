@@ -43,7 +43,7 @@
 
   .settings-toggle {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 1rem;
     padding: 0.7rem 0;
@@ -76,7 +76,7 @@
   .settings-checkbox {
     width: 18px;
     height: 18px;
-    margin-top: 0.15rem;
+    margin-top: 0;
     flex-shrink: 0;
     accent-color: var(--neo-accent);
     cursor: pointer;

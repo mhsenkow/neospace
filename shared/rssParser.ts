@@ -137,12 +137,23 @@ function normalizeDate(raw: string): string {
   return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString()
 }
 
+/** Strip scripts/styles and on* handlers before any keep-HTML RSS summary path. */
+export function sanitizeRssSummaryHtml(html: string): string {
+  return decodeXmlEntities(html)
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/<(iframe|object|embed|form)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|form)\b[^>]*\/?>/gi, '')
+    .slice(0, MAX_SUMMARY)
+}
+
 function summarize(raw: string): string {
   const decoded = decodeXmlEntities(raw).trim()
   if (!decoded) return ''
   // Keep a little HTML if it already looks like markup; otherwise escape as text
   if (/<[a-z][\s\S]*>/i.test(decoded)) {
-    return decoded.slice(0, MAX_SUMMARY)
+    return sanitizeRssSummaryHtml(decoded)
   }
   const text = stripTags(decoded).slice(0, MAX_SUMMARY)
   return text ? `<p>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>` : ''

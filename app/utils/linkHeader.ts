@@ -18,26 +18,51 @@ export interface CursorPage<T> {
   nextMaxId: string | null
 }
 
-/** Pull the `max_id` cursor from a `Link: <…>; rel="next"` header value. */
-export function nextMaxIdFromLink(link: string | null | undefined): string | null {
-  if (!link) return null
+export type ParsedLinkRelations = Partial<Record<string, string>>
+
+/** Parse `Link: <…>; rel="next", …` into absolute URLs (relative paths use `baseUrl`). */
+export function parseLinkHeader(
+  link: string | null | undefined,
+  baseUrl?: string | null,
+): ParsedLinkRelations {
+  const out: ParsedLinkRelations = {}
+  if (!link) return out
+  const base = baseUrl?.trim() || 'https://x.invalid'
   for (const part of link.split(',')) {
     const match = part.match(/<([^>]+)>\s*;\s*rel="?([^";]+)"?/)
-    if (!match || match[2] !== 'next') continue
+    if (!match) continue
+    const rel = match[2]!.trim()
     try {
-      return new URL(match[1]!, 'https://x.invalid').searchParams.get('max_id')
+      out[rel] = new URL(match[1]!, base).href
     } catch {
-      return null
+      /* ignore malformed segment */
     }
   }
-  return null
+  return out
+}
+
+/** Pull the `max_id` cursor from a `Link: <…>; rel="next"` header value. */
+export function nextMaxIdFromLink(
+  link: string | null | undefined,
+  baseUrl?: string | null,
+): string | null {
+  const next = parseLinkHeader(link, baseUrl).next
+  if (!next) return null
+  try {
+    return new URL(next).searchParams.get('max_id')
+  } catch {
+    return null
+  }
 }
 
 /** Await a masto `.list.$raw(...)` page and return items + next cursor. */
-export async function cursorPage<T>(raw: PromiseLike<RawPage<T[]>>): Promise<CursorPage<T>> {
+export async function cursorPage<T>(
+  raw: PromiseLike<RawPage<T[]>>,
+  baseUrl?: string | null,
+): Promise<CursorPage<T>> {
   const res = await raw
   return {
     items: Array.isArray(res.data) ? res.data : [],
-    nextMaxId: nextMaxIdFromLink(res.headers?.get('link')),
+    nextMaxId: nextMaxIdFromLink(res.headers?.get('link'), baseUrl),
   }
 }

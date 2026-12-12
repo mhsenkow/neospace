@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { mastodon } from 'masto'
+import type { RouteLocationRaw } from 'vue-router'
 import { formatAbsoluteTime } from '~/utils/relativeTime'
 
 const props = defineProps<{
@@ -10,9 +11,11 @@ const props = defineProps<{
   createdAt: string
   editedAt?: string | null
   topicTag?: string | null
-  threadTo?: { path: string; query?: Record<string, string> } | null
+  threadTo?: RouteLocationRaw | null
   /** When false, link out to account.url instead of in-app profile */
   inAppProfile?: boolean
+  /** Board column — hover card peeks in this column when set */
+  columnId?: string
 }>()
 
 const emit = defineEmits<{
@@ -36,9 +39,9 @@ const {
       type="button"
       :id="cardLabelId"
       class="status-author"
-      @pointerenter="scheduleProfileHover(account, $event.currentTarget as HTMLElement)"
+      @pointerenter="scheduleProfileHover(account, $event.currentTarget as HTMLElement, 350, columnId)"
       @pointerleave="scheduleProfileHoverClose()"
-      @focus="onAuthorFocus(account, $event.currentTarget as HTMLElement)"
+      @focus="onAuthorFocus(account, $event.currentTarget as HTMLElement, columnId)"
       @blur="onAuthorBlur()"
       @click.stop="emit('profileClick', account.acct, $event)"
     >

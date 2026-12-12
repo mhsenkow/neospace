@@ -13,6 +13,9 @@ const rows = [
   { keys: '⌘, / Ctrl+,', action: 'Settings' },
   { keys: 'J / K', action: 'Next / previous post in feed' },
   { keys: 'L / B / R', action: 'Like / boost / reply' },
+  { keys: '[ / ]', action: 'Previous / next board column (desktop)' },
+  { keys: 'i', action: 'Toggle media info (lightbox)' },
+  { keys: '+ / −', action: 'Zoom in / out (lightbox)' },
   { keys: '/', action: 'Focus search (Search page)' },
   { keys: 'Esc', action: 'Close dialogs' },
 ]
@@ -58,7 +61,7 @@ const rows = [
   position: fixed;
   inset: 0;
   z-index: var(--neo-z-modal, 1200);
-  background: color-mix(in srgb, #000 45%, transparent);
+  background: var(--neo-scrim);
   display: flex;
   align-items: flex-start;
   justify-content: center;

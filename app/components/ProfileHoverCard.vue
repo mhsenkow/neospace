@@ -5,12 +5,27 @@
  */
 import { useProfileHoverCard } from '~/composables/useProfileHoverCard'
 import { useColumnsStore } from '~/stores/columns'
+import { useInstancesStore } from '~/stores/instances'
+import { useRelationshipCache } from '~/composables/useRelationshipCache'
 import { stripHtml } from '~/utils/stripHtml'
 import { formatCompactCount } from '~/utils/formatCount'
 
 const router = useRouter()
 const columnsStore = useColumnsStore()
+const instancesStore = useInstancesStore()
 const { activeTarget, cancelClose, scheduleClose, closeNow } = useProfileHoverCard()
+const { relationshipOf, ensure: ensureRelationship, follow: followAccount } = useRelationshipCache()
+
+const authorId = computed(() => activeTarget.value?.account.id || null)
+const authorRelationship = relationshipOf(authorId)
+
+watch(
+  authorId,
+  (id) => {
+    if (id && instancesStore.hasAuthenticatedInstance) ensureRelationship(id)
+  },
+  { immediate: true },
+)
 
 const bioSnippet = computed(() => {
   const note = activeTarget.value?.account.note || ''
@@ -28,21 +43,59 @@ const cardStyle = computed(() => {
   return { left: `${left}px`, top: `${top}px` }
 })
 
+const showFollowAction = computed(() => {
+  if (!instancesStore.hasAuthenticatedInstance || !authorId.value) return false
+  return authorId.value !== instancesStore.currentUser?.id
+})
+
+const followBusy = ref(false)
+
+async function onFollowClick() {
+  const id = authorId.value
+  if (!id || followBusy.value) return
+  if (authorRelationship.value?.following || authorRelationship.value?.requested) return
+  followBusy.value = true
+  try {
+    await followAccount(id)
+  } finally {
+    followBusy.value = false
+  }
+}
+
 function openProfile() {
   const acct = activeTarget.value?.account.acct
   closeNow()
   if (!acct) return
   const handle = acct.startsWith('@') ? acct.slice(1) : acct
-  // Prefer in-board peek when the desk has multiple columns
-  if (columnsStore.columns.length > 1 && typeof columnsStore.peekProfileInColumn === 'function') {
-    const focusId = columnsStore.focusedColumnId || columnsStore.columns[0]?.id
-    if (focusId) {
-      columnsStore.peekProfileInColumn(focusId, handle)
-      return
-    }
+  const columnId = activeTarget.value?.columnId
+  if (
+    columnId &&
+    columnsStore.columns.length > 1 &&
+    typeof columnsStore.peekProfileInColumn === 'function'
+  ) {
+    columnsStore.peekProfileInColumn(columnId, handle)
+    return
+  }
+  if (columnsStore.columns.length > 1 && columnsStore.focusedColumnId) {
+    columnsStore.peekProfileInColumn(columnsStore.focusedColumnId, handle)
+    return
   }
   void router.push({ path: '/profile', query: { user: handle } })
 }
+
+const onScrollClose = () => {
+  if (activeTarget.value) closeNow()
+}
+
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  window.addEventListener('scroll', onScrollClose, true)
+})
+
+onUnmounted(() => {
+  if (typeof window === 'undefined') return
+  window.removeEventListener('scroll', onScrollClose, true)
+})
 </script>
 
 <template>
@@ -64,13 +117,30 @@ function openProfile() {
             loading="lazy"
             decoding="async"
           />
-          <button
-            type="button"
-            class="neo-btn neo-btn--ghost neo-btn--sm"
-            @click="openProfile"
-          >
-            Profile
-          </button>
+          <div class="profile-hover-card__actions">
+            <button
+              v-if="showFollowAction"
+              type="button"
+              class="neo-btn neo-btn--primary neo-btn--sm"
+              :disabled="followBusy || authorRelationship?.following || authorRelationship?.requested"
+              @click="onFollowClick"
+            >
+              {{
+                authorRelationship?.following
+                  ? 'Following'
+                  : authorRelationship?.requested
+                    ? 'Requested'
+                    : 'Follow'
+              }}
+            </button>
+            <button
+              type="button"
+              class="neo-btn neo-btn--ghost neo-btn--sm"
+              @click="openProfile"
+            >
+              Profile
+            </button>
+          </div>
         </div>
         <p class="profile-hover-card__name">
           {{ activeTarget.account.displayName || activeTarget.account.username }}
@@ -107,6 +177,13 @@ function openProfile() {
   justify-content: space-between;
   gap: 0.5rem;
   margin-bottom: 0.15rem;
+}
+
+.profile-hover-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
 }
 
 .profile-hover-card__avatar {

@@ -44,6 +44,8 @@ export default defineNuxtConfig({
             if (id.includes('node_modules/masto')) return 'vendor-masto'
             if (id.includes('/components/settings/')) return 'settings-panels'
             if (id.includes('/components/compose/')) return 'compose-parts'
+            if (id.includes('/components/RealPostCard.vue')) return 'real-post-card'
+            if (id.includes('/pages/explore.vue')) return 'page-explore'
           },
         },
       },
@@ -66,8 +68,9 @@ export default defineNuxtConfig({
       name: 'LoomSpace',
       short_name: 'LoomSpace',
       description: 'A multi-column Fediverse client — feeds, groups, and multi-server logins.',
-      theme_color: '#1a1a18',
-      background_color: '#1a1a18',
+      // Light-first shell colours — prepaint.js + theme-color metas refine per theme at runtime
+      theme_color: '#f2f2f0',
+      background_color: '#f2f2f0',
       display: 'standalone',
       display_override: ['standalone', 'minimal-ui'],
       orientation: 'any',
@@ -143,8 +146,35 @@ export default defineNuxtConfig({
       // Fonts are deliberately NOT precached: every chrome × face ships ~260 optional woff2 files
       // (3.6 MB) and first install used to download them all. They're cached on first use instead.
       globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,webmanifest}'],
-      globIgnores: ['**/200.html', '**/404.html', '**/auth/**'],
+      globIgnores: [
+        '**/200.html',
+        '**/404.html',
+        '**/auth/**',
+        '**/*vendor-three*.js',
+        /** Social preview asset — not needed for offline install. */
+        '**/og-image.png',
+        /** SPA route shells duplicate `/` — precache the root shell only (~4% install headroom). */
+        '**/explore/index.html',
+        '**/messages/index.html',
+        '**/notifications/index.html',
+        '**/profile/index.html',
+        '**/login/index.html',
+        '**/groups/index.html',
+        '**/privacy/index.html',
+        '**/packs/import/index.html',
+        '**/algorithms/import/index.html',
+      ],
       runtimeCaching: [
+        {
+          urlPattern: ({ url }) => url.pathname.startsWith('/api/rss'),
+          handler: 'NetworkFirst',
+          options: {
+            cacheName: 'loom-rss-proxy',
+            networkTimeoutSeconds: 8,
+            expiration: { maxEntries: 48, maxAgeSeconds: 60 * 60 * 6 },
+            cacheableResponse: { statuses: [200] },
+          },
+        },
         {
           // Only the faces (and subsets) a reader actually uses get cached — still offline-capable afterwards
           urlPattern: /\/(?:_nuxt|fonts)\/.*\.woff2$/i,
@@ -185,6 +215,8 @@ export default defineNuxtConfig({
     },
     client: {
       installPrompt: true,
+      // SW update checks: vite-pwa periodicSyncForUpdates is the owner; pwa-rescue focus
+      // pings are throttled fallback only (see app/plugins/pwa-rescue.client.ts).
       periodicSyncForUpdates: 1800,
     },
     devOptions: {

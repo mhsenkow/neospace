@@ -1,28 +1,5 @@
 <script lang="ts">
-import { watch } from 'vue'
-import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
-
-/** Shared across every card — one ResizeObserver instead of one per post. */
-const contentSizeCallbacks = new WeakMap<Element, () => void>()
-let contentSizeObserver: ResizeObserver | null = null
-
-/** Returns false when ResizeObserver is unavailable (caller measures itself). */
-function observeContentSize(el: Element, cb: () => void): boolean {
-  if (typeof ResizeObserver === 'undefined') return false
-  contentSizeObserver ??= new ResizeObserver((entries) => {
-    for (const entry of entries) contentSizeCallbacks.get(entry.target)?.()
-  })
-  const known = contentSizeCallbacks.has(el)
-  contentSizeCallbacks.set(el, cb)
-  // Re-observing would queue a second initial measure — mount already got one
-  if (!known) contentSizeObserver.observe(el)
-  return true
-}
-
-function unobserveContentSize(el: Element) {
-  contentSizeCallbacks.delete(el)
-  contentSizeObserver?.unobserve(el)
-}
+import { observeContentSize, unobserveContentSize } from '~/utils/realPostCardContentSize'
 </script>
 
 <script setup lang="ts">
@@ -39,17 +16,17 @@ import { useSettingsStore } from '~/stores/settings'
 import { useComposeSheetStore, type ComposeContextPost } from '~/stores/composeSheet'
 import { useToastStore } from '~/stores/toast'
 import { useOverlayStore } from '~/stores/overlay'
+import { useConversationsStore } from '~/stores/conversations'
+import { findThreadConversation } from '~/utils/dmThread'
 import { sanitizeDisplayName, sanitizeStatusHtml } from '~/utils/sanitizeHtml'
 import { stripHtml } from '~/utils/stripHtml'
 import { emojiUrlSet, emojify } from '~/utils/emojify'
 import { usePostActions } from '~/composables/usePostActions'
 import { useRelationshipCache } from '~/composables/useRelationshipCache'
 import { useMobileViewport } from '~/composables/useBreakpoint'
-import {
-  localBurstPoint,
-  resolveFlipContentClick,
-  useCardSwipeActions,
-} from '~/composables/useCardSwipeActions'
+import { usePrefersReducedMotion } from '~/composables/usePrefersReducedMotion'
+import { localBurstPoint, resolveFlipContentClick } from '~/composables/useCardSwipeActions'
+import { useRealPostCardSwipe } from '~/composables/useRealPostCardSwipe'
 import type { CollapsedReblogStatus } from '~/utils/statusIdentity'
 import { provenOwnStatus, sameActingAccount, type ActingAccount } from '~/utils/statusOwnership'
 import { buildDeletedStatusEvent, type DeletedStatusEvent } from '~/utils/deletedStatus'
@@ -60,16 +37,14 @@ import { httpStatusFrom } from '~/utils/friendlyError'
 import { logError } from '~/utils/log'
 import { mediaAttachmentLoupeMeta } from '~/utils/mediaLoupe'
 import type { RankBreakdown } from '~/utils/rankers'
-import {
-  inspectStatusSignals,
-  signalsToJsonSummary,
-  type StatusSignals,
-} from '~/utils/signalInspector'
+import { useRealPostCardInspect } from '~/composables/useRealPostCardInspect'
+import { useRealPostCardEditHistory } from '~/composables/useRealPostCardEditHistory'
 import { hostnameOf } from '~/utils/instances'
 import { formatCompactCount } from '~/utils/formatCount'
 import { fetchStatusTranslation, languagesDiffer } from '~/utils/statusTranslate'
 import { extractQuoteInfo, canQuoteStatus, type QuotePreview, type StatusWithQuote } from '~/utils/quotePost'
-import { fetchStatusHistory, type StatusEditRevision } from '~/utils/statusHistory'
+import { buildStatusThreadRoute } from '~/utils/realPostCardThread'
+import { handlePostShareActionId } from '~/utils/realPostCardShare'
 import { extractPrimaryTopicTag } from '~/utils/topicTag'
 import { buildPostShareActions } from '~/utils/postShareActions'
 import { READER_PLAIN_TEXT_THRESHOLD } from '~/composables/useReaderMode'
@@ -113,6 +88,10 @@ interface Props {
   columnId?: string
   /** LCP hint for above-the-fold avatars in a column */
   avatarHighPriority?: boolean
+  /** Roving tabindex: only one card in the column feed is tabbable at a time */
+  feedTabStop?: boolean
+  /** 1-based index within the feed (`aria-posinset`) — used when the card receives focus */
+  ariaPosinset?: number
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -122,8 +101,11 @@ const props = withDefaults(defineProps<Props>(), {
   hiddenTailCount: 0,
   forceExpanded: false,
   avatarHighPriority: false,
+  feedTabStop: false,
 })
 const emit = defineEmits<{
+  /** Card received focus — parent feed moves the roving tabindex here */
+  feedFocus: [index: number]
   replied: [status: mastodon.v1.Status]
   /**
    * Own post deleted (plain delete or delete & redraft). Every mounted surface also gets
@@ -146,7 +128,8 @@ const router = useRouter()
  * A single column, or a card with no column, still opens /profile.
  */
 const openProfile = (acct: string | undefined | null, e?: Event) => {
-  if (!acct) return
+  const handle = (acct || accountHandle.value).replace(/^@/, '').trim()
+  if (!handle) return
   if (e && typeof e.preventDefault === 'function') e.preventDefault()
   if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
   if (isRssItem.value) {
@@ -154,7 +137,6 @@ const openProfile = (acct: string | undefined | null, e?: Event) => {
     if (target) window.open(target, '_blank', 'noopener,noreferrer')
     return
   }
-  const handle = acct.replace(/^@/, '')
   if (props.columnId && columnsStore.isMultiColumn && instancesStore.hasAuthenticatedInstance) {
     columnsStore.peekProfileInColumn(props.columnId, handle)
     return
@@ -259,34 +241,17 @@ const rankBreakdown = computed(
 )
 const rankXrayOpen = ref(false)
 
-const inspectOpen = ref(false)
-const inspectCopied = ref('')
-const statusSignals = computed((): StatusSignals => {
-  let browsingHost: string | null = null
-  try {
-    browsingHost = hostnameOf(activeCredentials().url) || null
-  } catch {
-    browsingHost = null
-  }
-  const ext = props.status as ExtendedStatus
-  if (!browsingHost && ext._instanceUrl) browsingHost = hostnameOf(ext._instanceUrl) || null
-  return inspectStatusSignals(props.status, { browsingHost })
-})
-const toggleInspect = () => {
-  inspectOpen.value = !inspectOpen.value
+const {
+  inspectOpen,
+  inspectCopied,
+  inspectorMounted,
+  statusSignals,
+  toggleInspect: toggleInspectSignals,
+  copyInspectJson,
+} = useRealPostCardInspect(computed(() => props.status))
+const toggleInspect = () => toggleInspectSignals(() => {
   isMenuOpen.value = false
-}
-const copyInspectJson = async () => {
-  try {
-    await navigator.clipboard.writeText(signalsToJsonSummary('status', statusSignals.value))
-    inspectCopied.value = 'Copied'
-  } catch {
-    inspectCopied.value = 'Couldn’t copy'
-  }
-  window.setTimeout(() => {
-    inspectCopied.value = ''
-  }, 1600)
-}
+})
 
 const reblogger = computed(() => (isReblog.value ? props.status.account : null))
 const collapsedRebloggers = computed(
@@ -473,18 +438,58 @@ const showThreadLineTop = computed(
   () => props.threadConnect === 'top' || props.threadConnect === 'both',
 )
 const showThreadLineBottom = computed(
-  () =>
-    props.threadConnect === 'bottom' ||
-    props.threadConnect === 'both' ||
-    (props.threadConnect === 'none' && hasReplies.value),
+  () => props.threadConnect === 'bottom' || props.threadConnect === 'both',
 )
 
 const isOwnPost = computed(() => {
   const user = instancesStore.currentUser
   if (!instancesStore.isAuthenticated || !user) return false
-  return displayStatus.value.account.id === user.id ||
-    displayStatus.value.account.acct === user.acct
+  const ext = props.status as ExtendedStatus
+  let activeUrl = ''
+  try {
+    activeUrl = activeCredentials().url
+  } catch {
+    return false
+  }
+  const authorQualified = lookupAcctFor(
+    displayStatus.value.account?.acct,
+    displayStatus.value.account?.url,
+    ext._instanceUrl || null,
+    activeUrl,
+  )
+  const selfQualified = lookupAcctFor(user.acct, user.url, activeUrl, activeUrl)
+  if (
+    authorQualified &&
+    selfQualified &&
+    authorQualified.toLowerCase() === selfQualified.toLowerCase()
+  ) {
+    return true
+  }
+  const authorUrl = displayStatus.value.account?.url?.trim()
+  const selfUrl = user.url?.trim()
+  if (authorUrl && selfUrl) {
+    try {
+      return new URL(authorUrl).href === new URL(selfUrl).href
+    } catch {
+      /* ignore */
+    }
+  }
+  return false
 })
+
+const bookmarkStatusId = computed(
+  () => (props.status.reblog || displayStatus.value).id,
+)
+
+const bodyExtrasHidden = computed(() => {
+  if (hasSpoiler.value) return !cwOpen.value
+  if (isSensitive.value) return mediaHidden.value
+  return false
+})
+
+const previewCardBlur = computed(
+  () => bodyExtrasHidden.value && !!linkCard.value?.image,
+)
 
 const { relationshipOf, ensure: ensureRelationship, follow: followAccount } = useRelationshipCache()
 const authorId = computed(() => displayStatus.value.account?.id || null)
@@ -617,42 +622,17 @@ const quotedStatus = computed((): QuotePreview | null =>
 
 const canQuote = computed(() => canQuoteStatus(displayStatus.value as StatusWithQuote))
 
-const editHistoryOpen = ref(false)
-const editHistoryLoading = ref(false)
-const editHistoryError = ref<string | null>(null)
-const editHistory = ref<StatusEditRevision[]>([])
-
-const openEditHistory = async () => {
-  editHistoryOpen.value = !editHistoryOpen.value
-  if (!editHistoryOpen.value || editHistory.value.length || editHistoryLoading.value) return
-  editHistoryLoading.value = true
-  editHistoryError.value = null
-  try {
-    const ext = props.status as ExtendedStatus
-    let baseUrl = ext._instanceUrl || ''
-    let token: string | undefined
-    if (instancesStore.hasAuthenticatedInstance) {
-      try {
-        const creds = activeCredentials()
-        if (!baseUrl || baseUrl === creds.url) {
-          baseUrl = creds.url
-          token = creds.accessToken
-        }
-      } catch {
-        /* fallback to origin */
-      }
-    }
-    if (!baseUrl && displayStatus.value.url) {
-      baseUrl = new URL(displayStatus.value.url).origin
-    }
-    if (!baseUrl) throw new Error('Server origin unknown')
-    editHistory.value = await fetchStatusHistory(displayStatus.value.id, baseUrl, token)
-  } catch (e) {
-    editHistoryError.value = e instanceof Error ? e.message : 'Couldn’t load edit history'
-  } finally {
-    editHistoryLoading.value = false
-  }
-}
+const {
+  editHistoryOpen,
+  editHistoryLoading,
+  editHistoryError,
+  editHistory,
+  panelMounted: editHistoryPanelMounted,
+  openEditHistory,
+} = useRealPostCardEditHistory({
+  displayStatus,
+  statusRow: computed(() => props.status),
+})
 
 const engagementSummary = computed(() => {
   const replies = displayStatus.value.repliesCount || 0
@@ -692,14 +672,9 @@ const canPin = computed(
 
 const statusUrl = computed(() => displayStatus.value.url || displayStatus.value.uri)
 
-const threadTo = computed(() => {
-  const id = displayStatus.value.id
-  if (!id) return null
-  return {
-    path: `/status/${id}`,
-    query: statusUrl.value ? { url: statusUrl.value } : undefined,
-  }
-})
+const threadTo = computed(() =>
+  buildStatusThreadRoute(displayStatus.value.id, statusUrl.value),
+)
 
 const isRssItem = computed(
   () => !!(displayStatus.value as ExtendedStatus & { _isRss?: boolean })._isRss,
@@ -764,11 +739,12 @@ const {
 
 const swipeEnabled = computed(() => isMobileUi.value && !isFlip.value)
 const {
-  offset: swipeOffset,
-  intent: swipeIntent,
-  dragging: swipeDragging,
-  bind: bindCardSwipe,
-} = useCardSwipeActions({
+  swipeOffset,
+  swipeIntent,
+  swipeDragging,
+  cardSwipeStyle,
+  bindCardSwipe,
+} = useRealPostCardSwipe({
   enabled: swipeEnabled,
   onLike: () => {
     void handleFavourite()
@@ -785,15 +761,6 @@ watch(
   },
   { immediate: true },
 )
-
-const cardSwipeStyle = computed(() => {
-  if (!swipeDragging.value && swipeOffset.value === 0) return undefined
-  const reduced = prefersReducedMotion.value
-  return {
-    transform: `translate3d(${swipeOffset.value}px, 0, 0)`,
-    transition: swipeDragging.value || reduced ? 'none' : 'transform 220ms var(--neo-ease-out, ease-out)',
-  } as Record<string, string>
-})
 
 const handleBoost = async () => {
   if (!canInteract.value) {
@@ -938,6 +905,7 @@ const copyLink = async () => {
 }
 
 const shareSheetMounted = ref(false)
+const shareFoldersExpanded = ref(false)
 
 const handleShare = async () => {
   if (!shareSheetMounted.value) {
@@ -948,46 +916,25 @@ const handleShare = async () => {
 }
 
 const onShareSelect = async (id: string) => {
+  if (id === 'folders-more') {
+    shareFoldersExpanded.value = true
+    return
+  }
   shareOpen.value = false
-  if (id === 'copy') {
-    await copyLink()
-    return
-  }
-  if (id === 'system') {
-    const url = statusUrl.value
-    if (!url) return
-    try {
-      const { shareViaNativeOrWeb } = await import('~/utils/nativeCapabilities')
-      await shareViaNativeOrWeb({
-        title: 'LoomSpace',
-        text: stripHtml(displayStatus.value.content).slice(0, 200),
-        url,
-      })
-    } catch (e: unknown) {
-      if ((e as { name?: string })?.name !== 'AbortError') await copyLink()
-    }
-    return
-  }
-  if (id === 'quote') {
-    void openQuoteComposer()
-    return
-  }
-  if (id === 'reader') {
-    openReaderView()
-    return
-  }
-  if (id.startsWith('folder:')) {
-    const folderId = id.slice('folder:'.length)
-    const added = bookmarkFoldersStore.toggleStatusInFolder(folderId, displayStatus.value.id)
-    const folder = bookmarkFoldersStore.folders.find((f) => f.id === folderId)
-    if (folder) {
-      toastStore.show({ message: added ? `Saved to “${folder.name}”` : `Removed from “${folder.name}”` })
-    }
-    return
-  }
-  if (id === 'original' && statusUrl.value) {
-    window.open(statusUrl.value, '_blank', 'noopener,noreferrer')
-  }
+  shareFoldersExpanded.value = false
+  await handlePostShareActionId(id, {
+    statusUrl: () => statusUrl.value,
+    displayStatus: () => displayStatus.value,
+    copyLink,
+    openQuoteComposer,
+    openReaderView,
+    bookmarkStatusId: () => bookmarkStatusId.value,
+    toggleStatusInFolder: (folderId, statusId) =>
+      bookmarkFoldersStore.toggleStatusInFolder(folderId, statusId),
+    findFolderName: (folderId) =>
+      bookmarkFoldersStore.folders.find((f) => f.id === folderId)?.name,
+    showToast: (message, opts) => toastStore.show({ message, ...opts }),
+  })
 }
 
 const bookmarkFoldersStore = useBookmarkFoldersStore()
@@ -998,14 +945,28 @@ const {
   onAuthorBlur: onAvatarAuthorBlur,
 } = useProfileHoverCard()
 
+const hoverOpenProfile = (account: mastodon.v1.Account, el: HTMLElement | null) => {
+  if (isRssItem.value || !el) return
+  scheduleAvatarHover(account, el, 350, props.columnId)
+}
+
 const onAvatarHoverEnter = (e: PointerEvent) => {
-  if (isRssItem.value) return
-  scheduleAvatarHover(displayStatus.value.account, e.currentTarget as HTMLElement)
+  hoverOpenProfile(displayStatus.value.account, e.currentTarget as HTMLElement)
+}
+
+const onRebloggerHoverEnter = (e: PointerEvent) => {
+  if (!reblogger.value) return
+  hoverOpenProfile(reblogger.value, e.currentTarget as HTMLElement)
 }
 const onAvatarHoverLeave = () => scheduleAvatarHoverClose()
 const onAvatarFocus = (e: FocusEvent) => {
   if (isRssItem.value) return
-  onAvatarAuthorFocus(displayStatus.value.account, e.currentTarget as HTMLElement)
+  onAvatarAuthorFocus(displayStatus.value.account, e.currentTarget as HTMLElement, props.columnId)
+}
+
+const onRebloggerFocus = (e: FocusEvent) => {
+  if (!reblogger.value) return
+  onAvatarAuthorFocus(reblogger.value, e.currentTarget as HTMLElement, props.columnId)
 }
 const onAvatarBlur = () => onAvatarAuthorBlur()
 
@@ -1037,10 +998,11 @@ const shareActions = computed(() =>
     plainTextLength: stripHtml(displayStatus.value.content || '').length,
     hasStatusUrl: Boolean(statusUrl.value),
     isBookmarked: Boolean(displayStatus.value.bookmarked),
+    foldersExpanded: shareFoldersExpanded.value,
     folders: bookmarkFoldersStore.folders.map((f) => ({
       id: f.id,
       name: f.name,
-      containsStatus: f.statusIds.includes(displayStatus.value.id),
+      containsStatus: f.statusIds.includes(bookmarkStatusId.value),
     })),
   }),
 )
@@ -1058,6 +1020,50 @@ const boostActions = computed(() => {
 // ========================================
 
 const handleBookmark = () => bookmarkAction(isMenuOpen)
+
+const conversationsStore = useConversationsStore()
+const isMutingConversation = ref(false)
+
+const canMuteConversation = computed(
+  () =>
+    canManageOwn.value &&
+    displayStatus.value.visibility === 'direct' &&
+    !props.status.reblog,
+)
+
+const handleMuteConversation = async () => {
+  if (!canMuteConversation.value || isMutingConversation.value) return
+  const confirmed = await overlayStore.openConfirm({
+    title: 'Mute this conversation?',
+    body: 'It leaves your inbox — others can still read these messages.',
+    confirmLabel: 'Mute conversation',
+    danger: true,
+  })
+  if (!confirmed) return
+  isMutingConversation.value = true
+  isMenuOpen.value = false
+  try {
+    if (!conversationsStore.conversations.length) {
+      await conversationsStore.fetchConversations({ quiet: true })
+    }
+    const selfId = instancesStore.currentUser?.id
+    const mentionIds = (displayStatus.value.mentions || [])
+      .map((m) => m.id)
+      .filter((id): id is string => !!id && id !== selfId)
+    const match = findThreadConversation(conversationsStore.conversations, {
+      statusIds: [displayStatus.value.id],
+      accountIds: selfId ? [selfId, ...mentionIds] : mentionIds,
+    })
+    if (!match) throw new Error('Conversation not found')
+    await conversationsStore.remove(match.id)
+    toastStore.show({ message: 'Conversation muted' })
+    removed.value = true
+  } catch {
+    toastStore.show({ message: 'Couldn’t mute this conversation', kind: 'error' })
+  } finally {
+    isMutingConversation.value = false
+  }
+}
 
 const handleMute = async () => {
   if (!canInteract.value || isMuting.value) return
@@ -1430,7 +1436,15 @@ const isVoting = ref(false)
 
 const handleVote = async (choices: number[]) => {
   const poll = displayStatus.value.poll
-  if (!poll || isVoting.value || poll.expired || poll.voted || !choices.length) return
+  if (
+    !poll ||
+    isVoting.value ||
+    poll.expired ||
+    poll.voted ||
+    (poll.ownVotes && poll.ownVotes.length > 0) ||
+    !choices.length
+  )
+    return
   if (!requireAuth()) return
   isVoting.value = true
   let refresh: (() => Promise<mastodon.v1.Poll | null>) | null = null
@@ -1615,6 +1629,21 @@ const onCardKeydown = (e: KeyboardEvent) => {
   viewThread()
 }
 
+const onFeedCardFocus = () => {
+  if (props.ariaPosinset != null) emit('feedFocus', props.ariaPosinset)
+}
+
+const onActionPrewarm = () => {
+  prewarm()
+  if (!shareSheetMounted.value) shareSheetMounted.value = true
+}
+
+const threadTailAriaLabel = computed(() => {
+  const n = props.hiddenTailCount
+  if (n === 1) return 'Show full thread, 1 more reply hidden'
+  return `Show full thread, ${n} more replies hidden`
+})
+
 const onContentClick = (e: MouseEvent) => {
   const sel = typeof window !== 'undefined' ? window.getSelection() : null
   if (sel && !sel.isCollapsed && sel.toString().trim()) return
@@ -1672,10 +1701,13 @@ const onContentClick = (e: MouseEvent) => {
 }
 
 const openLightbox = (media: mastodon.v1.MediaAttachment) => {
-  // Images + video/gifv with a playable src — index by id so mixed media stays correct.
+  // Images, video/gifv, and audio — index by id so mixed media stays correct.
   const gallery = (displayStatus.value.mediaAttachments || []).filter(
     (m) =>
-      (m.type === 'image' || m.type === 'video' || m.type === 'gifv') &&
+      (m.type === 'image' ||
+        m.type === 'video' ||
+        m.type === 'gifv' ||
+        m.type === 'audio') &&
       !!(m.url || m.previewUrl),
   )
   const items = gallery.map((m, i) => ({
@@ -1683,14 +1715,17 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
     alt:
       m.description ||
       (gallery.length > 1
-        ? `${m.type === 'image' ? 'Image' : 'Video'} ${i + 1} of ${gallery.length}`
+        ? `${m.type === 'image' ? 'Image' : m.type === 'audio' ? 'Audio' : 'Video'} ${i + 1} of ${gallery.length}`
         : m.type === 'image'
           ? 'Image without description'
-          : 'Video without description'),
+          : m.type === 'audio'
+            ? 'Audio without description'
+            : 'Video without description'),
     caption: m.description?.trim() || undefined,
-    preview: m.previewUrl && m.previewUrl !== m.url ? m.previewUrl : undefined,
+    preview:
+      m.type !== 'audio' && m.previewUrl && m.previewUrl !== m.url ? m.previewUrl : undefined,
     meta: mediaAttachmentLoupeMeta(m),
-    mediaType: m.type as 'image' | 'video' | 'gifv',
+    mediaType: m.type as 'image' | 'video' | 'gifv' | 'audio',
   }))
   const index = gallery.findIndex((m) => m.id === media.id)
   const current = items[index]
@@ -1722,7 +1757,8 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
     }"
     :style="cardSwipeStyle"
     :aria-labelledby="cardLabelId"
-    tabindex="0"
+    :tabindex="feedTabStop ? 0 : -1"
+    @focusin="onFeedCardFocus"
     @keydown="onCardKeydown"
     @dblclick="onDoubleTapLike"
     @touchend="onDoubleTapLike"
@@ -1751,6 +1787,10 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
         v-if="rebloggerProfileTo || reblogger?.acct"
         type="button"
         class="status-reblog-text status-reblog-text--link"
+        @pointerenter="onRebloggerHoverEnter"
+        @pointerleave="onAvatarHoverLeave"
+        @focus="onRebloggerFocus"
+        @blur="onAvatarBlur"
         @click="openProfile(reblogger?.acct, $event)"
       >
         {{ reblogLabel }}
@@ -1844,6 +1884,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           :edited-at="displayStatus.editedAt"
           :topic-tag="!isFlip ? extractPrimaryTopicTag(displayStatus) : null"
           :thread-to="threadTo"
+          :column-id="columnId"
           :in-app-profile="!isRssItem && !!(accountProfileTo || displayStatus.account?.acct)"
           @profile-click="onHeaderProfileClick"
           @edit-history="openEditHistory"
@@ -1871,6 +1912,8 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
                 :is-blocking="isBlocking"
                 :is-deleting="isDeleting"
                 :is-pinning="isPinning"
+                :can-mute-conversation="canMuteConversation"
+                :is-muting-conversation="isMutingConversation"
                 :inspect-open="inspectOpen"
                 :can-translate="canOfferTranslate"
                 :is-translating="isTranslating"
@@ -1886,6 +1929,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
                 @edit="handleEdit"
                 @redraft="handleRedraft"
                 @delete="handleDelete"
+                @mute-conversation="handleMuteConversation"
               />
             </template>
           </NeoMenu>
@@ -1935,7 +1979,11 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
               Show original
             </button>
           </p>
-          <PreviewCard v-if="linkCard && !isFlip && cwOpen" :card="linkCard" />
+          <PreviewCard
+            v-if="linkCard && !isFlip && cwOpen"
+            :card="linkCard"
+            :blur-image="previewCardBlur"
+          />
           <PostMedia
             v-if="displayStatus.mediaAttachments?.length && cwOpen"
             plain
@@ -1985,32 +2033,14 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
             </button>
           </div>
 
-          <!-- Edit history drawer (inline, lazy-loaded) -->
-          <div
-            v-if="editHistoryOpen"
-            class="status-edit-history"
-            role="region"
-            aria-label="Edit history"
-            @click.stop
-          >
-            <div class="status-edit-history__head">
-              <strong>Edit history</strong>
-              <button type="button" class="status-edit-history__close" @click="editHistoryOpen = false">
-                Close
-              </button>
-            </div>
-            <p v-if="editHistoryLoading" class="status-edit-history__meta">Loading revisions…</p>
-            <p v-else-if="editHistoryError" class="status-edit-history__meta">{{ editHistoryError }}</p>
-            <ol v-else class="status-edit-history__list">
-              <li v-for="(rev, idx) in editHistory" :key="`${rev.createdAt}-${idx}`" class="status-edit-history__item">
-                <span class="status-edit-history__meta">
-                  {{ idx === 0 ? 'Original' : `Edit ${idx}` }} · <NeoTimeAgo :date="rev.createdAt" />
-                </span>
-                <p v-if="rev.spoilerText" class="status-edit-history__cw">CW: {{ rev.spoilerText }}</p>
-                <p class="status-edit-history__text">{{ rev.plainText }}</p>
-              </li>
-            </ol>
-          </div>
+          <RealPostCardEditHistory
+            v-if="editHistoryOpen || editHistoryPanelMounted"
+            :open="editHistoryOpen"
+            :loading="editHistoryLoading"
+            :error="editHistoryError"
+            :revisions="editHistory"
+            @close="editHistoryOpen = false"
+          />
 
           <!-- Incoming quote embed -->
           <PostQuoteCard
@@ -2020,7 +2050,11 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           />
 
           <!-- Link preview -->
-          <PreviewCard v-if="linkCard && !isFlip" :card="linkCard" />
+          <PreviewCard
+            v-if="linkCard && !isFlip && !bodyExtrasHidden"
+            :card="linkCard"
+            :blur-image="previewCardBlur"
+          />
 
           <!-- Media: gated behind sensitive flag -->
           <PostMedia
@@ -2035,7 +2069,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 
           <!-- Poll -->
           <PostPoll
-            v-if="displayStatus.poll"
+            v-if="displayStatus.poll && !bodyExtrasHidden"
             :poll="displayStatus.poll"
             :emojis="statusEmojis"
             :layout="pollLayout"
@@ -2045,18 +2079,21 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           />
 
           <button
-            v-if="hiddenTailCount > 0 && !isFlip"
+            v-if="hiddenTailCount > 0"
             type="button"
             class="status-thread-tail"
+            :class="{ 'status-thread-tail--flip': isFlip }"
+            :aria-label="threadTailAriaLabel"
             @click.stop="openThread()"
           >
             Show full thread ({{ hiddenTailCount }})
           </button>
 
           <button
-            v-if="!isRssItem && !isFlip && stripHtml(displayStatus.content || '').length > READER_PLAIN_TEXT_THRESHOLD"
+            v-if="!isRssItem && stripHtml(displayStatus.content || '').length > READER_PLAIN_TEXT_THRESHOLD"
             type="button"
             class="status-reader-inline"
+            :class="{ 'status-reader-inline--flip': isFlip }"
             @click.stop="openReaderView"
           >
             Reader view
@@ -2105,7 +2142,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           @boost="handleBoost"
           @share="handleShare"
           @bookmark="handleBookmark"
-          @prewarm="prewarm"
+          @prewarm="onActionPrewarm"
         />
 
         <!-- Engagement summary / thread teaser -->
@@ -2126,7 +2163,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
         </div>
 
         <PostInspector
-          v-if="inspectOpen"
+          v-if="inspectOpen && inspectorMounted"
           :signals="statusSignals"
           :copied="inspectCopied"
           @copy="copyInspectJson"
@@ -2152,7 +2189,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
         title="Share"
         :actions="shareActions"
         @select="onShareSelect"
-        @close="shareOpen = false"
+        @close="shareOpen = false; shareFoldersExpanded = false"
       />
       <PostActionSheet
         v-if="boostOpen"
@@ -2983,12 +3020,12 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 
   &--clamped {
     display: -webkit-box;
-    -webkit-line-clamp: 6;
+    -webkit-line-clamp: 8;
     -webkit-box-orient: vertical;
     overflow: hidden;
 
     @media (max-width: 1023px) {
-      -webkit-line-clamp: 8;
+      -webkit-line-clamp: 10;
     }
   }
 
@@ -3319,6 +3356,13 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   }
 }
 
+.status-thread-tail--flip,
+.status-reader-inline--flip {
+  margin-top: 0.35rem;
+  font-size: 0.74rem;
+  background: color-mix(in srgb, var(--neo-bg-card) 88%, transparent);
+}
+
 .status-rss-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3330,7 +3374,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 .status-rss-feed {
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--neo-text-muted);
+  color: var(--neo-text-secondary);
   letter-spacing: 0.02em;
   margin-right: 0.15rem;
 }

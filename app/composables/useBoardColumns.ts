@@ -5,7 +5,7 @@
  */
 
 import type { Ref } from 'vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   useColumnsStore,
   MAX_COLUMNS,
@@ -17,12 +17,14 @@ import { useAlgorithmsStore } from '~/stores/algorithms'
 import { useGroupsStore } from '~/stores/groups'
 import { useInstancesStore } from '~/stores/instances'
 import { useToastStore } from '~/stores/toast'
+import { useOverlayStore } from '~/stores/overlay'
 import { hostnameOf, resolvePublicInstanceUrl } from '~/utils/instances'
-import { isNativeShell } from '~/utils/nativeShell'
+import { promptRssFeedUrl } from '~/composables/useRssFeedPrompt'
 import { useBoardPortal } from '~/composables/useBoardPortal'
 import { useRequestAddFeed } from '~/composables/useBoardNav'
 import { useMastodonLists } from '~/composables/useMastodonLists'
 import type { useBoardShell } from '~/composables/useBoardShell'
+import { disambiguateColumnTitle } from '~/utils/columnDisambiguation'
 
 export function useBoardColumns({
   isMobileUi,
@@ -44,7 +46,7 @@ export function useBoardColumns({
   const groupsStore = useGroupsStore()
   const toastStore = useToastStore()
   const algorithmsStore = useAlgorithmsStore()
-  algorithmsStore.hydrate()
+  const overlayStore = useOverlayStore()
   const { boardPortal } = useBoardPortal()
   const requestAddFeed = useRequestAddFeed()
   const {
@@ -63,7 +65,8 @@ export function useBoardColumns({
     if (!columnsStore.canAddColumn) return
     addMenuOpen.value = true
   })
-  const boardFullLabel = `Board full (${MAX_COLUMNS}/${MAX_COLUMNS}) — remove a feed to add another`
+  const boardFullLabel = 'Board full'
+  const boardFullAriaLabel = `Board full (${MAX_COLUMNS}/${MAX_COLUMNS}) — remove a feed to add another`
   const addAlgorithmsExpanded = ref(true)
   const addGroupsExpanded = ref(true)
   const addGroupQuery = ref('')
@@ -88,10 +91,12 @@ export function useBoardColumns({
     columnsStore.columns.map((column) => {
       if (column.feedType === 'group' && column.groupTag) {
         const group = groupsStore.getGroup(column.groupTag)
-        return group ? `${group.icon} ${group.name}` : `#${column.groupTag}`
+        const base = group ? `${group.icon} ${group.name}` : `#${column.groupTag}`
+        return disambiguateColumnTitle(column, base, columnsStore.columns)
       }
       if (column.feedType === 'algorithm' && column.algorithmId) {
-        return algorithmsStore.getRecipe(column.algorithmId)?.name || 'Algorithm'
+        const base = algorithmsStore.getRecipe(column.algorithmId)?.name || 'Algorithm'
+        return disambiguateColumnTitle(column, base, columnsStore.columns)
       }
       if (column.feedType === 'list') {
         return column.listTitle || 'List'
@@ -272,6 +277,11 @@ export function useBoardColumns({
   }
 
   const addColumn = (feedType: ColumnFeedType, feedParam?: string) => {
+    const existing = columnsStore.findColumn(feedType, feedParam)
+    if (existing) {
+      parkNewColumn(existing.id)
+      return
+    }
     let id: string | undefined | null
     if (feedType === 'list' && feedParam) {
       const title = mastodonLists.value.find((l) => l.id === feedParam)?.title
@@ -284,21 +294,9 @@ export function useBoardColumns({
     parkNewColumn(id)
   }
 
-  const promptAddRss = () => {
-    const raw = window.prompt(
-      'Paste an RSS or Atom feed URL\n(e.g. https://example.com/feed.xml or https://mastodon.social/@user.rss)',
-    )
-    if (!raw) return
-    const url = raw.trim()
-    if (!/^https?:\/\//i.test(url)) {
-      toastStore.show({ message: 'Feed URL must start with http:// or https://' })
-      return
-    }
-    // App Transport Security blocks cleartext HTTP inside the Cap shell
-    if (isNativeShell() && /^http:\/\//i.test(url)) {
-      toastStore.show({ message: 'On iOS, feed URLs must use https://' })
-      return
-    }
+  const promptAddRss = async () => {
+    const url = await promptRssFeedUrl()
+    if (!url) return
     const id = columnsStore.openRssColumn(url)
     if (!id) {
       toastStore.show({ message: 'Board is full — remove a feed first' })
@@ -306,6 +304,31 @@ export function useBoardColumns({
     }
     parkNewColumn(id)
     toastStore.show({ message: 'RSS feed added', duration: 2400 })
+  }
+
+  const promptRenameActiveColumnTitle = async () => {
+    const col = columnsStore.columns[activeColumnIndex.value]
+    if (!col) return
+    const current =
+      col.feedType === 'list'
+        ? col.listTitle || 'List'
+        : col.feedType === 'rss'
+          ? col.rssTitle || col.rssUrl || 'RSS'
+          : null
+    if (!current) return
+    const next = await overlayStore.openTextPrompt({
+      title: 'Rename column title',
+      defaultValue: current,
+      confirmLabel: 'Save',
+    })
+    if (next === null) return
+    const trimmed = next.trim()
+    if (!trimmed || trimmed === current) return
+    if (col.feedType === 'list') {
+      columnsStore.setListTitle(col.id, trimmed)
+    } else if (col.feedType === 'rss') {
+      columnsStore.setRssTitle(col.id, trimmed)
+    }
   }
 
   const onDeskPackChange = (event: Event) => {
@@ -383,9 +406,14 @@ export function useBoardColumns({
     columnsStore.setColumnViewMode(col.id, mode)
   }
 
+  onMounted(() => {
+    algorithmsStore.hydrate()
+  })
+
   return {
     addMenuOpen,
     boardFullLabel,
+    boardFullAriaLabel,
     addAlgorithmsExpanded,
     addGroupsExpanded,
     addGroupQuery,
@@ -407,6 +435,7 @@ export function useBoardColumns({
     mastodonLists,
     addColumn,
     promptAddRss,
+    promptRenameActiveColumnTitle,
     onDeskPackChange,
     addableGroups,
     addGroupCustomTag,

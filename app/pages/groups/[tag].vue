@@ -18,6 +18,8 @@ import { getPageScrollTop, scrollPageTo } from '~/utils/pageScroll'
 import { useMobileViewport } from '~/composables/useBreakpoint'
 import { plainTextOf } from '~/utils/plainText'
 import { useDebouncedValue } from '~/composables/useDebouncedValue'
+import { useFeedWindow } from '~/composables/useFeedWindow'
+import { getMainScroller } from '~/utils/pageScroll'
 
 const route = useRoute()
 const router = useRouter()
@@ -87,6 +89,18 @@ const visibleTimeline = computed(() => {
   })
 })
 
+const {
+  range: groupFeedRange,
+  visibleItems: windowedTimeline,
+  onContainerScroll: onGroupFeedScroll,
+} = useFeedWindow(visibleTimeline, {
+  threshold: 48,
+  overscan: 8,
+  estimatedHeight: 260,
+})
+
+const onGroupFeedScrollPassive = () => onGroupFeedScroll(getMainScroller())
+
 const showActionError = async (message: string, retry?: () => void) => {
   const { useToastStore } = await import('~/stores/toast')
   useToastStore().show({
@@ -113,6 +127,11 @@ const loadTimeline = async (newTag: string) => {
 }
 
 onMounted(async () => {
+  const scroller = getMainScroller()
+  if (scroller) {
+    scroller.addEventListener('scroll', onGroupFeedScrollPassive, { passive: true })
+    onGroupFeedScrollPassive()
+  }
   // Seeds the curated list synchronously; trends + memberships load alongside
   // the timeline instead of in front of it
   if (groupsStore.groups.length === 0) {
@@ -133,6 +152,8 @@ watch(tag, async (newTag, oldTag) => {
 const stopDeletedListen = onDeletedStatus((event) => groupsStore.removeDeletedStatus(event))
 
 onBeforeUnmount(() => {
+  const scroller = getMainScroller()
+  if (scroller) scroller.removeEventListener('scroll', onGroupFeedScrollPassive)
   stopDeletedListen()
   groupsStore.clearTimeline(tag.value, getPageScrollTop())
 })
@@ -342,7 +363,7 @@ useHead({
             ref="joinBtnRef"
             class="action-btn action-btn--join"
             :disabled="isJoining"
-            :title="instancesStore.isAuthenticated ? 'Join this group' : 'Log in to join'"
+            :title="instancesStore.isAuthenticated ? 'Join this group' : 'Sign in to join'"
             @click="handleJoin"
           >
             <span v-if="isJoining">Joining...</span>
@@ -424,10 +445,20 @@ useHead({
 
       <!-- Posts -->
       <div v-else class="timeline-posts">
+        <div
+          v-if="groupFeedRange.topSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${groupFeedRange.topSpacerPx}px` }"
+        />
         <RealPostCard
-          v-for="status in visibleTimeline"
-          :key="status.id"
-          :status="status"
+          v-for="entry in windowedTimeline"
+          :key="entry.item.id"
+          :status="entry.item"
+        />
+        <div
+          v-if="groupFeedRange.bottomSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${groupFeedRange.bottomSpacerPx}px` }"
         />
         
         <!-- Load More -->
@@ -452,7 +483,7 @@ useHead({
 
     <!-- Floating Post Hint (for non-authenticated users) -->
     <div v-if="!instancesStore.isAuthenticated" class="post-hint">
-      <p>Log in to post in this group using <code>#{{ tag }}</code></p>
+      <p>Sign in to post in this group using <code>#{{ tag }}</code></p>
       <NuxtLink to="/login" class="post-hint__login">Log In</NuxtLink>
     </div>
     </template>

@@ -130,27 +130,27 @@ export const RANKERS: Record<
   }
 > = {
   x: {
-    label: 'X-style For You',
-    short: 'X',
-    tip: 'Like X/Twitter For You — replies count far more than likes, mixes people you follow with discoveries, and spreads authors out.',
+    label: 'For You (reply-weighted)',
+    short: 'For You',
+    tip: 'Reply-heavy ranking — conversations count far more than likes, mixes follows with discoveries, and spreads authors out.',
     description:
-      'Ranks like X’s open-sourced For You: a reply is worth ~27× a like, about half the feed is people you follow and half is discovery, and you rarely see the same author twice in a row.',
+      'Inspired by open-sourced “For You” rankers: a reply weighs ~27× a like, about half the feed is people you follow and half is discovery, and you rarely see the same author twice in a row.',
     sources: ['home', 'trend', 'tag'],
     needsAuth: true,
   },
   facebook: {
-    label: 'Facebook-style Feed',
-    short: 'Facebook',
-    tip: 'Like a Facebook feed — friends and conversations first; comments beat likes; engagement-bait sinks.',
+    label: 'Friends & conversations',
+    short: 'Friends',
+    tip: 'Mutuals and threads first — comments beat likes; engagement-bait sinks.',
     description:
       'Ranks for meaningful social interactions: mutuals and close follows rise, a real conversation counts ~30× a like, and clickbait / engagement-bait is demoted. Engagement-bait detection is English-only today.',
     sources: ['home', 'tag', 'trend'],
     needsAuth: true,
   },
   tiktok: {
-    label: 'TikTok-style For You',
-    short: 'TikTok',
-    tip: 'Like TikTok For You — interest and media over who you follow; skips big accounts; never the same creator twice in a row.',
+    label: 'Interest-first discovery',
+    short: 'Discover',
+    tip: 'Topics and media over who you follow; skips big accounts; never the same creator twice in a row.',
     description:
       'Ranks for interest, not follow graph: media-first posts, follower count ignored, exploration slots for unseen creators, and never the same author twice in a row.',
     sources: ['federated', 'trend', 'tag', 'local', 'home'],

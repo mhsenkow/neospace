@@ -823,6 +823,29 @@ export const useInstancesStore = defineStore('instances', {
 
       const { pruneOfflineQueueForInstance } = await import('~/composables/useOfflineQueue')
       pruneOfflineQueueForInstance(instanceId)
+
+      const { scrubWebPushForAccount } = await import('~/composables/useWebPush')
+      await scrubWebPushForAccount(instanceId)
+      if (!this.authenticatedInstances.length) {
+        const { disableWebPushCompletely } = await import('~/composables/useWebPush')
+        await disableWebPushCompletely()
+      }
+
+      if (!this.authenticatedInstances.length) {
+        const { useConversationsStore } = await import('~/stores/conversations')
+        const conversations = useConversationsStore()
+        conversations.haltLiveRefresh()
+        conversations.$reset()
+      }
+
+      const { useNotificationsStore } = await import('~/stores/notifications')
+      useNotificationsStore().purgeLastReadForAccount(instanceId)
+
+      if (loggedOutUserId) {
+        const { useInsightsStore } = await import('~/stores/insights')
+        useInsightsStore().invalidateStatusCache(loggedOutUserId)
+        if (!this.authenticatedInstances.length) useInsightsStore().clear()
+      }
     },
 
     /** Revoke tokens then drop the instance from LoomSpace */
@@ -1057,8 +1080,14 @@ export const useInstancesStore = defineStore('instances', {
       const cursors =
         maxIdOrCursors && typeof maxIdOrCursors === 'object' ? maxIdOrCursors : null
       const legacyMaxId = typeof maxIdOrCursors === 'string' ? maxIdOrCursors : undefined
+      const hasPagingCursor = Boolean(
+        opts?.since ||
+          legacyMaxId ||
+          (cursors && Object.values(cursors).some((c) => !!c)),
+      )
 
       if (!targets.length) {
+        if (hasPagingCursor) return []
         const fallback = await this.fetchPublicTimelineFallback(type, limit, legacyMaxId)
         if (fallback.length) return fallback
         throw new Error('No servers available for this timeline. Add an instance or sign in.')
@@ -1093,7 +1122,7 @@ export const useInstancesStore = defineStore('instances', {
       const results = await Promise.all(fetchPromises)
       results.forEach((statuses) => allStatuses.push(...statuses))
 
-      if (allStatuses.length === 0) {
+      if (allStatuses.length === 0 && !hasPagingCursor) {
         // mastodon.social etc. often 422 without a usable token — don't leave Federated blank
         const fallback = await this.fetchPublicTimelineFallback(type, limit, legacyMaxId)
         if (fallback.length) return fallback

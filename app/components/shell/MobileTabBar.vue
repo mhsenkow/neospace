@@ -6,6 +6,7 @@ import { useColumnsStore, isTimelineFeed } from '~/stores/columns'
 import { usePhoneLandscape, useSidebarShell } from '~/composables/useBreakpoint'
 import { useActiveBoardColumnId } from '~/composables/useBoardNav'
 import { useMobileDiscoverTab } from '~/composables/useMobileDiscoverTab'
+import { triggerHaptic } from '~/utils/nativeCapabilities'
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -119,6 +120,7 @@ const onDiscoverPointerDown = () => {
   discoverHoldTimer = setTimeout(() => {
     discoverHoldTimer = null
     discoverHoldFired = true
+    void triggerHaptic('light')
     const next = showMessagesTab.value ? 'search' : 'messages'
     preferDiscoverTab(next)
     toastStore.show({
@@ -196,7 +198,7 @@ onUnmounted(() => {
       @click="openMessages"
     >
       <NeoIcon name="message" :size="20" :stroke="messagesActive || boardPortal === 'inbox' ? 2 : 1.75" />
-      <span v-if="messagesBadge" class="nav-badge" aria-hidden="true">{{ messagesBadge }}</span>
+      <span v-if="messagesBadge" class="nav-badge">{{ messagesBadge }}</span>
     </button>
     <button
       v-else
@@ -249,7 +251,7 @@ onUnmounted(() => {
     @click.prevent="onDiscoverClick(openMessages)"
   >
     <NeoIcon name="message" :size="22" :stroke="messagesActive || boardPortal === 'inbox' ? 2 : 1.5" />
-    <span v-if="messagesBadge" class="nav-badge" aria-hidden="true">{{ messagesBadge }}</span>
+    <span v-if="messagesBadge" class="nav-badge">{{ messagesBadge }}</span>
   </button>
   <button
     v-else
@@ -316,7 +318,7 @@ onUnmounted(() => {
       :size="22"
       :stroke="activityActive || boardPortal === 'activity' ? 2 : 1.5"
     />
-    <span v-if="notifBadge" class="nav-badge" aria-hidden="true">{{ notifBadge }}</span>
+    <span v-if="notifBadge" class="nav-badge">{{ notifBadge }}</span>
   </button>
   <NuxtLink
     v-else

@@ -8,6 +8,8 @@ import { defineStore } from 'pinia'
 import type { mastodon } from 'masto'
 
 const MAX_STATUSES = 1200
+/** Per-account cap before FIFO eviction within that owner's rows. */
+const MAX_STATUSES_PER_OWNER = 500
 
 export interface StatusPatch {
   favourited?: boolean
@@ -29,17 +31,43 @@ export const useEntitiesStore = defineStore('entities', () => {
   const statuses = reactive(new Map<string, mastodon.v1.Status>())
   const patches = reactive(new Map<string, StatusPatch>())
 
+  function evictOldestKeys(
+    map: Map<string, mastodon.v1.Status>,
+    patchMap: Map<string, StatusPatch>,
+    predicate: (key: string) => boolean,
+    targetSize: number,
+  ) {
+    let count = 0
+    for (const k of map.keys()) {
+      if (predicate(k)) count++
+    }
+    if (count <= targetSize) return
+    for (const k of map.keys()) {
+      if (!predicate(k)) continue
+      map.delete(k)
+      patchMap.delete(k)
+      count--
+      if (count <= targetSize) break
+    }
+  }
+
+  function trimEntityMaps(ownerId: string) {
+    const prefix = `${ownerId}|`
+    evictOldestKeys(
+      statuses,
+      patches,
+      (k) => k.startsWith(prefix),
+      MAX_STATUSES_PER_OWNER,
+    )
+    evictOldestKeys(statuses, patches, () => true, MAX_STATUSES)
+  }
+
   function upsertStatus(ownerId: string, status: mastodon.v1.Status) {
     if (!ownerId || !status?.id) return
     const key = entityKey(ownerId, status.id)
     if (statuses.has(key)) statuses.delete(key)
     statuses.set(key, status)
-    while (statuses.size > MAX_STATUSES) {
-      const oldest = statuses.keys().next().value
-      if (!oldest) break
-      statuses.delete(oldest)
-      patches.delete(oldest)
-    }
+    trimEntityMaps(ownerId)
   }
 
   function upsertStatuses(ownerId: string, list: mastodon.v1.Status[]) {

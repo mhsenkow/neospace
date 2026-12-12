@@ -101,6 +101,35 @@ export const hostOf = (url?: string | null): string => {
  * Bare local handles match `user` or `user@homeHost`; foreign handles must match fully.
  * Rejects fuzzy first-hits like `alice2` when looking up `alice`.
  */
+/** True when a fetched status is the post we searched for (uri or page url). */
+export function statusMatchesCandidate(
+  status: { uri?: string | null; url?: string | null },
+  candidate: string,
+): boolean {
+  const want = candidate.trim()
+  if (!want) return false
+  const uri = (status.uri || '').trim()
+  const url = (status.url || '').trim()
+  if (uri && uri === want) return true
+  if (url && url === want) return true
+  try {
+    const w = new URL(want)
+    for (const u of [uri, url]) {
+      if (!u) continue
+      const got = new URL(u)
+      if (
+        got.hostname.toLowerCase() === w.hostname.toLowerCase() &&
+        got.pathname.replace(/\/$/, '') === w.pathname.replace(/\/$/, '')
+      ) {
+        return true
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return false
+}
+
 export function accountsMatch(
   requested: string,
   foundAcct: string,

@@ -3,7 +3,7 @@
  * Shared feed picker items — built from FEED_CATALOG sections so board menus stay in sync.
  */
 
-import { FEED_LABELS, type ColumnFeedType } from '~/stores/columns'
+import { FEED_LABELS, useColumnsStore, type ColumnFeedType } from '~/stores/columns'
 import { useAlgorithmsStore } from '~/stores/algorithms'
 import { useInstancesStore } from '~/stores/instances'
 import { useMastodonLists } from '~/composables/useMastodonLists'
@@ -56,6 +56,7 @@ const emit = defineEmits<{
 
 const algorithmsStore = useAlgorithmsStore()
 const instancesStore = useInstancesStore()
+const columnsStore = useColumnsStore()
 const { lists: mastodonLists } = useMastodonLists()
 
 const isSwitch = computed(() => props.variant === 'switch')
@@ -88,6 +89,15 @@ const isActive = (type: ColumnFeedType, param?: string) => {
 }
 
 const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, param)
+
+onMounted(() => {
+  algorithmsStore.hydrate()
+})
+
+const onBoard = (type: ColumnFeedType, param?: string) => !!columnsStore.findColumn(type, param)
+
+const onBoardSuffix = (type: ColumnFeedType, param?: string) =>
+  !isSwitch.value && onBoard(type, param) ? ' · On board ✓' : ''
 </script>
 
 <template>
@@ -112,7 +122,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
     >
       <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
     </svg>
-    {{ homeLabel }}
+    {{ homeLabel }}{{ onBoardSuffix('home') }}
   </button>
   <div
     v-if="instancesStore.hasAuthenticatedInstance"
@@ -164,7 +174,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         <line x1="2" y1="12" x2="22" y2="12" />
         <path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
       </svg>
-      {{ localLabel }}
+      {{ localLabel }}{{ onBoardSuffix('local') }}
     </button>
     <button
       type="button"
@@ -187,7 +197,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         <path d="M2 12h20" />
         <path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
       </svg>
-      {{ FEED_LABELS.federated }}
+      {{ FEED_LABELS.federated }}{{ onBoardSuffix('federated') }}
     </button>
     <button
       v-if="instancesStore.hasAuthenticatedInstance"
@@ -198,7 +208,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
       @click="onPick('favourites')"
     >
       <NeoIcon v-if="!compactAdd" name="heart" :size="16" :stroke="1.5" />
-      {{ FEED_LABELS.favourites }}
+      {{ FEED_LABELS.favourites }}{{ onBoardSuffix('favourites') }}
     </button>
     <button
       v-if="instancesStore.hasAuthenticatedInstance"
@@ -209,7 +219,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
       @click="onPick('bookmarks')"
     >
       <NeoIcon v-if="!compactAdd" name="bookmark" :size="16" :stroke="1.5" />
-      {{ FEED_LABELS.bookmarks }}
+      {{ FEED_LABELS.bookmarks }}{{ onBoardSuffix('bookmarks') }}
     </button>
 
     <span v-if="algorithmsStore.allRecipes.length" :class="subheadClass">Algorithms</span>
@@ -234,7 +244,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         <span class="feed-dropdown__algo-name">{{ recipe.name }}</span>
         <span class="feed-dropdown__algo-tip">{{ recipeTip(recipe) }}</span>
       </span>
-      <template v-else>{{ recipe.name }}</template>
+      <template v-else>{{ recipe.name }}{{ onBoardSuffix('algorithm', recipe.id) }}</template>
     </button>
     <button
       type="button"
@@ -268,7 +278,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         @click="onPick('list', list.id)"
       >
         <NeoIcon v-if="!compactAdd" name="users" :size="16" :stroke="1.5" />
-        {{ list.title }}
+        {{ list.title }}{{ onBoardSuffix('list', list.id) }}
       </button>
     </template>
 
@@ -319,7 +329,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         @click="onPick('group', group.tag)"
       >
         <span class="feed-dropdown__group-icon">{{ group.icon }}</span>
-        {{ group.name }}
+        {{ group.name }}{{ onBoardSuffix('group', group.tag) }}
       </button>
     </template>
   </template>
@@ -346,7 +356,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         <circle cx="11" cy="11" r="8" />
         <path d="M21 21l-4.35-4.35" />
       </svg>
-      {{ FEED_LABELS.search }}
+      {{ FEED_LABELS.search }}{{ onBoardSuffix('search') }}
     </button>
     <button
       type="button"
@@ -368,7 +378,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
         <circle cx="12" cy="7" r="4" />
       </svg>
-      {{ FEED_LABELS.profile }}
+      {{ FEED_LABELS.profile }}{{ onBoardSuffix('profile') }}
     </button>
     <button
       v-if="instancesStore.hasAuthenticatedInstance"
@@ -391,7 +401,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
         <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
         <path d="M13.73 21a2 2 0 01-3.46 0" />
       </svg>
-      {{ FEED_LABELS.notifications }}
+      {{ FEED_LABELS.notifications }}{{ onBoardSuffix('notifications') }}
     </button>
     <button
       v-if="instancesStore.hasAuthenticatedInstance"
@@ -413,7 +423,7 @@ const onPick = (type: ColumnFeedType, param?: string) => emit('pick', type, para
       >
         <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
       </svg>
-      {{ FEED_LABELS.messages }}
+      {{ FEED_LABELS.messages }}{{ onBoardSuffix('messages') }}
     </button>
   </template>
 </template>

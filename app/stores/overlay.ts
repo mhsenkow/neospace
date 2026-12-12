@@ -26,8 +26,8 @@ export type LightboxItem = {
   preview?: string
   /** Dimensions, focal point, blurhash — power-user loupe HUD */
   meta?: LightboxMediaMeta
-  /** Image gallery or inline video/gifv */
-  mediaType?: 'image' | 'video' | 'gifv'
+  /** Image gallery, inline video/gifv, or audio */
+  mediaType?: 'image' | 'video' | 'gifv' | 'audio'
 }
 
 export type LightboxState = {
@@ -48,6 +48,15 @@ export type ConfirmState = {
   danger: boolean
   /** Optional third choice between Cancel and the confirm button (e.g. "Save draft") */
   secondaryLabel: string
+}
+
+export type TextPromptState = {
+  open: boolean
+  title: string
+  body: string
+  defaultValue: string
+  placeholder: string
+  confirmLabel: string
 }
 
 export type ConfirmChoice = 'confirm' | 'secondary' | 'cancel'
@@ -86,10 +95,12 @@ export type ReportPayload = {
 }
 
 type ConfirmResolver = (choice: ConfirmChoice) => void
+type TextPromptResolver = (value: string | null) => void
 type ReportResolver = (payload: ReportPayload | null) => void
 type ReportPerform = (payload: ReportPayload) => Promise<void>
 
 let confirmResolve: ConfirmResolver | null = null
+let textPromptResolve: TextPromptResolver | null = null
 let reportResolve: ReportResolver | null = null
 let reportLoadPosts: (() => Promise<ReportPost[]>) | null = null
 let reportPerform: ReportPerform | null = null
@@ -138,6 +149,14 @@ export const useOverlayStore = defineStore('overlay', {
       danger: false,
       secondaryLabel: '',
     } as ConfirmState,
+    textPrompt: {
+      open: false,
+      title: '',
+      body: '',
+      defaultValue: '',
+      placeholder: '',
+      confirmLabel: 'OK',
+    } as TextPromptState,
     report: {
       open: false,
       accountAcct: '',
@@ -274,6 +293,37 @@ export const useOverlayStore = defineStore('overlay', {
       const resolve = confirmResolve
       confirmResolve = null
       resolve?.(typeof ok === 'string' ? ok : ok ? 'confirm' : 'cancel')
+    },
+
+    openTextPrompt(opts: {
+      title: string
+      body?: string
+      defaultValue?: string
+      placeholder?: string
+      confirmLabel?: string
+    }): Promise<string | null> {
+      if (textPromptResolve) {
+        textPromptResolve(null)
+        textPromptResolve = null
+      }
+      this.textPrompt = {
+        open: true,
+        title: opts.title,
+        body: opts.body ?? '',
+        defaultValue: opts.defaultValue ?? '',
+        placeholder: opts.placeholder ?? '',
+        confirmLabel: opts.confirmLabel ?? 'OK',
+      }
+      return new Promise<string | null>((resolve) => {
+        textPromptResolve = resolve
+      })
+    },
+
+    resolveTextPrompt(value: string | null) {
+      this.textPrompt.open = false
+      const resolve = textPromptResolve
+      textPromptResolve = null
+      resolve?.(value)
     },
 
     openReport(opts: {

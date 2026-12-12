@@ -541,9 +541,14 @@ ul, ol {
   transition: border-color var(--neo-transition), box-shadow var(--neo-transition), background-color var(--neo-transition);
   box-sizing: border-box;
   
-  &:focus {
+  &:focus:not(:focus-visible) {
     outline: none;
-    border-color: var(--neo-accent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--neo-focus, var(--neo-accent));
+    outline-offset: 1px;
+    border-color: var(--neo-focus, var(--neo-accent));
     box-shadow: 0 0 0 3px var(--neo-accent-soft);
     background-color: var(--neo-bg-card);
   }

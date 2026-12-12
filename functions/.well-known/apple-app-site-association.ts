@@ -9,6 +9,8 @@ const BODY = JSON.stringify({
       {
         appID: 'WC44W2QVE4.io.ibm.neospace',
         paths: [
+          '/login',
+          '/login/*',
           '/auth/callback',
           '/auth/callback/*',
           '/status/*',

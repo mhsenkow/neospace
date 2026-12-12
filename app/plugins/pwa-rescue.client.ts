@@ -19,6 +19,8 @@ export default defineNuxtPlugin(() => {
 
   if (!('serviceWorker' in navigator)) return
 
+  // PWA update discovery: `@vite-pwa/nuxt` periodicSyncForUpdates (nuxt.config) is primary;
+  // this throttled focus/visibility ping is a best-effort fallback when periodic sync is absent.
   let lastUpdate = 0
   const UPDATE_THROTTLE_MS = 60_000
 

@@ -16,6 +16,8 @@ defineProps<{
   isBlocking: boolean
   isDeleting: boolean
   isPinning: boolean
+  canMuteConversation?: boolean
+  isMutingConversation?: boolean
   inspectOpen: boolean
   /** Server reports translation, and the post language isn't the reader's */
   canTranslate?: boolean
@@ -35,6 +37,7 @@ const emit = defineEmits<{
   edit: []
   redraft: []
   delete: []
+  muteConversation: []
 }>()
 </script>
 
@@ -162,6 +165,21 @@ const emit = defineEmits<{
         <path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4 12.5-12.5z" />
       </svg>
       <span>Edit</span>
+    </button>
+    <button
+      v-if="canMuteConversation"
+      type="button"
+      role="menuitem"
+      class="status-dropdown-item"
+      :disabled="isMutingConversation"
+      @click="emit('muteConversation')"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+        <line x1="23" y1="9" x2="17" y2="15" />
+        <line x1="17" y1="9" x2="23" y2="15" />
+      </svg>
+      <span>Mute conversation</span>
     </button>
     <button
       type="button"

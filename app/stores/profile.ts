@@ -8,7 +8,7 @@
 import { defineStore } from 'pinia'
 import type { mastodon } from 'masto'
 import { useInstancesStore } from './instances'
-import { activeClient, activeCredentials, readAccountOverride } from '~/composables/useMasto'
+import { activeClient, activeCredentials, publicClient, readAccountOverride } from '~/composables/useMasto'
 import { accountsMatch, hostOf } from '~/utils/federation'
 import { stripHtml } from '~/utils/stripHtml'
 import { profileFieldLimit } from '~/utils/profileSources'
@@ -154,6 +154,14 @@ export const useProfileStore = defineStore('profile', {
       return activeClient()
     },
 
+    getReadClient(): mastodon.rest.Client {
+      try {
+        return activeClient()
+      } catch {
+        return publicClient()
+      }
+    },
+
     /**
      * Fetch a profile by ID or username
      */
@@ -199,7 +207,7 @@ export const useProfileStore = defineStore('profile', {
       this.errorStatus = null
 
       try {
-        const client = this.getClient()
+        const client = this.getReadClient()
         let account: mastodon.v1.Account | null = null
 
         const want = username.replace(/^@/, '').trim()
@@ -262,8 +270,8 @@ export const useProfileStore = defineStore('profile', {
       this.isLoadingStatuses = true
 
       try {
-        const client = this.getClient()
-        
+        const client = this.getReadClient()
+
         const statuses = await client.v1.accounts.$select(profileId).statuses.list({
           limit: ACCOUNT_STATUS_PAGE_SIZE,
           maxId: this.maxStatusId || undefined,
@@ -299,7 +307,7 @@ export const useProfileStore = defineStore('profile', {
       const profileId = this.viewedProfile.id
 
       try {
-        const client = this.getClient()
+        const client = this.getReadClient()
 
         const pinned = await client.v1.accounts.$select(profileId).statuses.list({
           pinned: true,

@@ -31,6 +31,7 @@ import {
   hostOf,
   isTransient,
   resolveCandidates,
+  statusMatchesCandidate,
   type FederationFailure,
 } from '~/utils/federation'
 import { logWarn } from '~/utils/log'
@@ -646,13 +647,15 @@ export const useStatusStore = defineStore('status', {
         type: 'statuses',
         limit: 1,
       })
-      const id = results.statuses[0]?.id ?? null
-      if (id) {
-        resolveStatusCache.set(cacheKey, id)
-        if (resolveStatusCache.size > RESOLVE_CACHE_MAX) {
-          const oldest = resolveStatusCache.keys().next().value
-          if (oldest) resolveStatusCache.delete(oldest)
-        }
+      const hit = results.statuses[0]
+      if (!hit?.id) return null
+      const fetched = await this.getReadClient().v1.statuses.$select(hit.id).fetch()
+      if (!statusMatchesCandidate(fetched, statusUrl)) return null
+      const id = hit.id
+      resolveStatusCache.set(cacheKey, id)
+      if (resolveStatusCache.size > RESOLVE_CACHE_MAX) {
+        const oldest = resolveStatusCache.keys().next().value
+        if (oldest) resolveStatusCache.delete(oldest)
       }
       return id
     },
@@ -833,13 +836,15 @@ export const useStatusStore = defineStore('status', {
     },
 
     async muteAccount(accountIdOrAcct: string, opts?: { acct?: string }) {
-      const id = opts?.acct ? await this.resolveAccount(opts.acct) : accountIdOrAcct
+      const acct = opts?.acct?.replace(/^@/, '').trim()
+      const id = acct ? await this.resolveAccount(acct) : accountIdOrAcct
       if (!id) throw new Error('Couldn’t find that account on your server')
       await this.getClient().v1.accounts.$select(id).mute()
     },
 
     async blockAccount(accountIdOrAcct: string, opts?: { acct?: string }) {
-      const id = opts?.acct ? await this.resolveAccount(opts.acct) : accountIdOrAcct
+      const acct = opts?.acct?.replace(/^@/, '').trim()
+      const id = acct ? await this.resolveAccount(acct) : accountIdOrAcct
       if (!id) throw new Error('Couldn’t find that account on your server')
       await this.getClient().v1.accounts.$select(id).block()
     },

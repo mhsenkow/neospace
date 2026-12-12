@@ -33,6 +33,7 @@ import {
   detectIntent,
   hasPostOperators,
   hostSearchText,
+  searchQueryTooShort,
   resolvableQuery,
   tagFromQuery,
   type PostFilters,
@@ -436,7 +437,7 @@ export function useFediverseSearch(opts: {
   const runSearch = async (q: string, searchOpts?: { resolve?: boolean; append?: boolean }) => {
     const trimmed = q.trim()
     const tab = opts.tab.value
-    if (trimmed.length < 2 || tab === 'servers') {
+    if (searchQueryTooShort(trimmed) || tab === 'servers') {
       clearResults()
       return
     }
@@ -740,7 +741,7 @@ export function useFediverseSearch(opts: {
       scopeValue(),
     ],
     () => {
-      if (opts.query.value.trim().length >= 2 && opts.tab.value !== 'servers') void runSearch(opts.query.value)
+      if (!searchQueryTooShort(opts.query.value) && opts.tab.value !== 'servers') void runSearch(opts.query.value)
       else if (opts.tab.value === 'servers') clearResults()
     },
   )

@@ -18,13 +18,14 @@ import { activeClient, publicClient } from '~/composables/useMasto'
 import { createRaceGuard } from '~/composables/useRace'
 import { useLinkedProfileFeed } from '~/composables/useLinkedProfileFeed'
 import { clipGraphemes, stripHtml } from '~/utils/stripHtml'
-import { notifHasActor, notifIconName, notifLabel, notificationRoute, notificationViewLabel } from '~/utils/notifHelpers'
+import { notifHasActor, notifIconName, notifLabel, notificationRoute } from '~/utils/notifHelpers'
 import { searchQueryTooShort } from '~/utils/searchQuery'
-import { participantLabel } from '~/utils/dmHelpers'
+import { participantLabel, participantNamesHtml } from '~/utils/dmHelpers'
 import { richDisplayName } from '~/utils/displayName'
 import { useColumnDnd } from '~/composables/useColumnDnd'
 import ExploreTypeahead, { type TypeaheadAction } from '~/components/search/ExploreTypeahead.vue'
 import { useBoardNav } from '~/composables/useBoardNav'
+import { useFeedWindow } from '~/composables/useFeedWindow'
 
 interface Props {
   column: ColumnConfig
@@ -96,18 +97,10 @@ const notifPreview = (status?: mastodon.v1.Status | null) => {
 }
 
 const notifSearchQuery = ref('')
-const notifViewLabel = computed(() =>
-  notificationViewLabel(notificationsStore.filter, notificationsStore.sortOrder),
-)
-const resetNotifView = () => {
-  notificationsStore.setFilter('all')
-  notificationsStore.setSortOrder('newest')
-  void notificationsStore.fetchNotifications(true)
-}
 const msgSearchQuery = ref('')
 
 const panelNotifications = computed(() => {
-  const items = notificationsStore.filteredNotifications
+  const items = notificationsStore.notifications
   const q = notifSearchQuery.value.trim().toLowerCase()
   if (!q) return items
   return items.filter((n) => {
@@ -177,6 +170,14 @@ const exitPeek = () => {
 // ── Remote profile peek (other people) ─────────────────
 const remoteAccount = ref<mastodon.v1.Account | null>(null)
 const remoteStatuses = ref<mastodon.v1.Status[]>([])
+const remoteStatusesList = computed(() => remoteStatuses.value)
+const {
+  range: remoteFeedRange,
+  visibleItems: remoteStatusesShown,
+  onContainerScroll: onRemoteFeedScroll,
+  reportItemHeight: reportRemotePostHeight,
+} = useFeedWindow(remoteStatusesList, { threshold: 24, overscan: 4, estimatedHeight: 260 })
+const remotePostsScroller = ref<HTMLElement | null>(null)
 const remoteLoading = ref(false)
 const remoteLoadingStatuses = ref(false)
 const remoteError = ref<string | null>(null)
@@ -509,8 +510,19 @@ watch(
   () => instancesStore.activeAccountId,
   (id, prev) => {
     if (id === prev) return
-    if (props.column.feedType === 'search' && searchQuery.value.trim()) void runSearch(searchQuery.value)
+    if (props.column.feedType === 'search') {
+      searchRace.abort()
+      searchAccounts.value = []
+      searchHashtags.value = []
+      searchStatuses.value = []
+      searchError.value = null
+      searchBusy.value = false
+      if (searchQuery.value.trim()) void runSearch(searchQuery.value)
+    }
     if (props.column.feedType === 'profile' && props.column.profileAcct) void loadRemoteProfile()
+    if (props.column.feedType === 'messages') {
+      msgSearchQuery.value = ''
+    }
   },
 )
 
@@ -637,12 +649,34 @@ onUnmounted(() => {
               <FunLoader fill quiet label="Loading posts" />
             </div>
 
-            <div v-else-if="remoteStatuses.length" class="profile-panel-posts">
-              <RealPostCard
-                v-for="status in remoteStatuses"
-                :key="status.id"
-                :column-id="column.id"
-                :status="status"
+            <div
+              v-else-if="remoteStatuses.length"
+              ref="remotePostsScroller"
+              class="profile-panel-posts"
+              @scroll.passive="onRemoteFeedScroll(remotePostsScroller)"
+            >
+              <div
+                v-if="remoteFeedRange.topSpacerPx > 0"
+                aria-hidden="true"
+                :style="{ height: `${remoteFeedRange.topSpacerPx}px` }"
+              />
+              <div
+                v-for="entry in remoteStatusesShown"
+                :key="entry.item.id"
+                :ref="(el) => {
+                  const node = el as HTMLElement | null
+                  if (node?.offsetHeight) reportRemotePostHeight(node.offsetHeight)
+                }"
+              >
+                <RealPostCard
+                  :column-id="column.id"
+                  :status="entry.item"
+                />
+              </div>
+              <div
+                v-if="remoteFeedRange.bottomSpacerPx > 0"
+                aria-hidden="true"
+                :style="{ height: `${remoteFeedRange.bottomSpacerPx}px` }"
               />
               <button
                 v-if="remoteHasMore"
@@ -867,11 +901,6 @@ onUnmounted(() => {
             </button>
             <NuxtLink to="/notifications" class="panel-link">Full page</NuxtLink>
           </div>
-          <!-- The column shares the Activity filter / sort — say so, and let it be cleared here -->
-          <div v-if="notifViewLabel" class="panel-view-chip" role="status">
-            <span>Showing: {{ notifViewLabel }}</span>
-            <button type="button" class="panel-view-chip__reset" @click="resetNotifView">Show all</button>
-          </div>
           <label v-if="!notificationsStore.isEmpty" class="search-field panel-list-search">
             <NeoIcon name="search" :size="14" :stroke="1.75" aria-hidden="true" />
             <span class="sr-only">Search activity</span>
@@ -886,6 +915,14 @@ onUnmounted(() => {
           <p v-if="notificationsStore.isLoading && notificationsStore.isEmpty" class="panel-hint">Loading…</p>
           <p
             v-else-if="notificationsStore.isEmpty && notificationsStore.error"
+            class="panel-hint panel-hint--err"
+            role="alert"
+          >
+            {{ notificationsStore.error }}
+            <button type="button" class="neo-btn neo-btn--ghost" @click="notificationsStore.fetchNotifications(true)">Retry</button>
+          </p>
+          <p
+            v-else-if="notificationsStore.error"
             class="panel-hint panel-hint--err"
             role="alert"
           >
@@ -1003,7 +1040,7 @@ onUnmounted(() => {
             >
               <img :src="c.accounts?.[0]?.avatar || me?.avatar" alt="" loading="lazy" decoding="async" />
               <span>
-                <strong>{{ participantLabel(c) }}</strong>
+                <strong v-html="participantNamesHtml(c)" />
                 <em>{{ previewText(c) }}</em>
               </span>
               <time>{{ formatTime(c.lastStatus?.createdAt) }}</time>
@@ -1057,31 +1094,8 @@ onUnmounted(() => {
   }
 }
 
-.column-header {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0 0.5rem 0 0.35rem;
-  height: 48px;
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--neo-border-color);
-  background: var(--neo-bg-primary);
-  position: relative;
-  z-index: 10;
-
-  @media (max-width: 1023px) {
-    display: none;
-  }
-}
-
-.column-feed-label {
-  font-size: 0.875rem;
-  font-weight: 650;
-  color: var(--neo-chrome-label, var(--neo-text-primary));
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.panel-column--drop-target :deep(.column-header) {
+  box-shadow: inset 3px 0 0 var(--neo-accent);
 }
 
 .column-close {

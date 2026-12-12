@@ -136,6 +136,17 @@ describe('search query intent', () => {
 })
 
 describe('resolvePresence', () => {
+  it('does not brand phish URLs as SeenU/Bluesky from field labels alone', () => {
+    const { links } = resolvePresence({
+      fields: [{ name: 'SeenU', value: 'https://phish.example/user' }],
+    })
+    expect(links.some((l) => l.kind === 'seenu')).toBe(false)
+    const bsky = resolvePresence({
+      fields: [{ name: 'Bluesky', value: 'https://evil.example/profile/x' }],
+    })
+    expect(bsky.links.some((l) => l.kind === 'bluesky')).toBe(false)
+  })
+
   it('leaves extra website fields as ordinary tokens', () => {
     const { links, consumed } = resolvePresence({
       fields: [

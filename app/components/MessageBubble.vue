@@ -321,6 +321,16 @@ const onPointerUp = () => {
   }
 }
 
+const onBubbleKeydown = (e: KeyboardEvent) => {
+  const openMenu =
+    (e.key === 'F10' && e.shiftKey) ||
+    e.key === 'ContextMenu' ||
+    (e.key === 'F10' && e.altKey)
+  if (!openMenu) return
+  e.preventDefault()
+  menuOpen.value = true
+}
+
 onBeforeUnmount(() => {
   if (longPressTimer) clearTimeout(longPressTimer)
 })
@@ -341,6 +351,8 @@ onBeforeUnmount(() => {
     }"
     :aria-label="`${speakerLabel}, ${timeTitle}${isPending ? ', sending' : isFailed ? ', not delivered' : ''}`"
     :aria-busy="isPending || undefined"
+    tabindex="0"
+    @keydown="onBubbleKeydown"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
     @pointerleave="onPointerUp"

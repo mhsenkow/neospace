@@ -33,10 +33,10 @@ const onInstallClick = async () => {
 }
 
 const subtitle = computed(() => {
-  if (canNativeInstall.value) return 'Add to your home screen for a full-screen app.'
-  if (isAndroid.value) return 'Add it from Chrome’s ⋮ menu — see how.'
-  if (isIos.value) return 'Add LoomSpace to your Home Screen from Safari Share.'
-  return 'Install LoomSpace on this device.'
+  if (canNativeInstall.value) return 'One tap for a full-screen home-screen app.'
+  if (isAndroid.value) return 'Pin LoomSpace from Chrome’s menu — steps below.'
+  if (isIos.value) return 'Safari → Share → Add to Home Screen.'
+  return 'Get the full-screen app on this device.'
 })
 </script>
 
@@ -50,7 +50,7 @@ const subtitle = computed(() => {
       aria-labelledby="install-banner-title"
     >
       <div class="install-banner__copy">
-        <strong id="install-banner-title">Install LoomSpace</strong>
+        <strong id="install-banner-title">Get the LoomSpace app</strong>
         <span>{{ subtitle }}</span>
       </div>
       <div class="install-banner__actions">

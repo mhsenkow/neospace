@@ -5,6 +5,8 @@ import { blurhashGradient } from '~/utils/mediaLoupe'
 
 const props = defineProps<{
   card: mastodon.v1.PreviewCard
+  /** Blur link preview image while sensitive / CW content is still hidden */
+  blurImage?: boolean
 }>()
 
 const hostname = computed(() => {
@@ -100,6 +102,14 @@ const onEmbedError = () => {
   clearEmbedTimeout()
 }
 
+watch(playing, (on) => {
+  if (!on) {
+    embedReady.value = false
+    embedFailed.value = false
+    clearEmbedTimeout()
+  }
+})
+
 const retryEmbed = () => {
   embedFailed.value = false
   embedReady.value = false
@@ -132,6 +142,7 @@ onUnmounted(() => clearEmbedTimeout())
             :src="card.image!"
             :alt="cardImageAlt"
             class="preview-card__image"
+            :class="{ 'preview-card__image--blurred': blurImage }"
             loading="lazy"
             decoding="async"
             @error="imageFailed = true"
@@ -172,6 +183,15 @@ onUnmounted(() => clearEmbedTimeout())
             Open on {{ hostname || 'PeerTube' }}
           </a>
         </div>
+      </div>
+      <div
+        v-else-if="playing && !embedReady && !embedFailed"
+        class="preview-card__embed-loading"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="preview-card__embed-spinner" aria-hidden="true" />
+        <span>Loading video…</span>
       </div>
       <iframe
         v-else
@@ -216,6 +236,7 @@ onUnmounted(() => clearEmbedTimeout())
           :src="card.image!"
           :alt="cardImageAlt"
           class="preview-card__image"
+          :class="{ 'preview-card__image--blurred': blurImage }"
           loading="lazy"
           decoding="async"
           @error="imageFailed = true"
@@ -408,6 +429,11 @@ onUnmounted(() => clearEmbedTimeout())
   width: 100%;
   height: 100%;
   object-fit: cover;
+
+  &--blurred {
+    filter: blur(18px);
+    transform: scale(1.05);
+  }
 }
 
 .preview-card__play {
@@ -497,6 +523,33 @@ onUnmounted(() => clearEmbedTimeout())
   aspect-ratio: 16 / 9;
   border: 0;
   background: #000;
+}
+
+.preview-card__embed-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  aspect-ratio: 16 / 9;
+  background: #0a0a0a;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.8125rem;
+}
+
+.preview-card__embed-spinner {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #fff;
+  animation: preview-embed-spin 0.75s linear infinite;
+}
+
+@keyframes preview-embed-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .preview-card__embed-actions {

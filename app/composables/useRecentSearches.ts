@@ -5,6 +5,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useInstancesStore } from '~/stores/instances'
 import type { ExploreSearchTab } from '~/composables/useFediverseSearch'
+import { searchQueryTooShort } from '~/utils/searchQuery'
 
 const STORAGE_KEY = 'neospace_recent_searches_v1'
 const REMEMBER_KEY = 'neospace_remember_searches'
@@ -86,7 +87,7 @@ export function useRecentSearches() {
   const record = (q: string, tab: ExploreSearchTab) => {
     if (!rememberSearchHistoryEnabled()) return
     const clean = q.trim()
-    if (clean.length < 2) return
+    if (searchQueryTooShort(clean)) return
     const current = read()[bucket.value] || []
     const rest = current.filter((r) => r.q.toLowerCase() !== clean.toLowerCase())
     save([{ q: clean, tab, at: Date.now() }, ...rest].slice(0, MAX))

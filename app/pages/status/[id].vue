@@ -28,6 +28,8 @@ import { useMobileViewport } from '~/composables/useBreakpoint'
 import { plainTextOf } from '~/utils/plainText'
 import { useDebouncedValue } from '~/composables/useDebouncedValue'
 import { getMainScroller, getPageScrollTop, scrollPageTo } from '~/utils/pageScroll'
+import { useFeedWindow } from '~/composables/useFeedWindow'
+import { hydrateAccountsById } from '~/utils/statusHydrateAccounts'
 import { useComposeSheetStore } from '~/stores/composeSheet'
 import { firstGrapheme, stripHtml } from '~/utils/stripHtml'
 import {
@@ -91,6 +93,8 @@ const originalUrl = computed(
   () => safeHttpUrl(focusStatus.value?.url) || safeHttpUrl(queryUrl.value),
 )
 const isDirectThread = computed(() => focusStatus.value?.visibility === 'direct')
+
+useMediaQueryLightbox(focusStatus, originalUrl)
 
 /** Honor OS + in-app reduced motion for JS-driven scrolling / pane flips */
 const reducedMotionRef = usePrefersReducedMotion()
@@ -250,22 +254,18 @@ const otherParticipant = computed((): ChatPerson | null => otherParticipants.val
 watch(
   () => otherParticipants.value.filter((p) => p.id && !p.avatar).map((p) => p.id as string),
   (ids) => {
-    if (!instancesStore.isAuthenticated) return
+    if (!instancesStore.isAuthenticated || !ids.length) return
     const epoch = hydrateEpoch
-    for (const id of ids) {
-      if (hydrateRequested.has(id)) continue
-      hydrateRequested.add(id)
-      void activeClient()
-        .v1.accounts.$select(id)
-        .fetch()
-        .then((account) => {
-          if (epoch !== hydrateEpoch) return
-          hydratedAccounts.value = { ...hydratedAccounts.value, [id]: account }
-        })
-        .catch(() => {
-          /* keep the handle + letter placeholder */
-        })
-    }
+    const pending = ids.filter((id) => !hydrateRequested.has(id))
+    if (!pending.length) return
+    for (const id of pending) hydrateRequested.add(id)
+    void hydrateAccountsById(activeClient(), pending, {
+      batchSize: 4,
+      isStale: () => epoch !== hydrateEpoch,
+    }).then((batch) => {
+      if (epoch !== hydrateEpoch || !Object.keys(batch).length) return
+      hydratedAccounts.value = { ...hydratedAccounts.value, ...batch }
+    })
   },
   { immediate: true },
 )
@@ -801,6 +801,43 @@ const visibleReplyTree = computed(() => {
   return replyTree.value.filter((n) => statusMatchesQuery(n.status, q))
 })
 
+const {
+  range: ancestorWindowRange,
+  visibleItems: windowedAncestors,
+  onContainerScroll: onAncestorWindowScroll,
+} = useFeedWindow(visibleAncestors, {
+  threshold: 20,
+  overscan: 6,
+  estimatedHeight: 220,
+})
+
+const {
+  range: replyWindowRange,
+  visibleItems: windowedReplyTree,
+  onContainerScroll: onReplyWindowScroll,
+} = useFeedWindow(visibleReplyTree, {
+  threshold: 32,
+  overscan: 8,
+  estimatedHeight: 200,
+})
+
+const {
+  range: chatWindowRange,
+  visibleItems: windowedChatMessages,
+  onContainerScroll: onChatWindowScroll,
+} = useFeedWindow(visibleChatMessages, {
+  threshold: 48,
+  overscan: 12,
+  estimatedHeight: 72,
+})
+
+const onThreadWindowScroll = () => {
+  const el = getMainScroller()
+  onAncestorWindowScroll(el)
+  onReplyWindowScroll(el)
+  onChatWindowScroll(el)
+}
+
 const showFocusInSearch = computed(() => {
   const q = threadFindQuery.value.trim().toLowerCase()
   if (!q || !focusStatus.value) return true
@@ -1193,14 +1230,22 @@ const onVisibilityChange = () => {
 }
 
 onMounted(() => {
+  const scroller = getMainScroller()
+  if (scroller) {
+    scroller.addEventListener('scroll', onThreadWindowScroll, { passive: true })
+    onThreadWindowScroll()
+  }
   void loadThread().then(() => {
     startThreadPoll()
     consumePeekHandoff()
+    onThreadWindowScroll()
   })
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
 
 onUnmounted(() => {
+  const scroller = getMainScroller()
+  if (scroller) scroller.removeEventListener('scroll', onThreadWindowScroll)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   stopThreadPoll()
   stopImageFollow?.()
@@ -1388,7 +1433,7 @@ useHead({
       <div class="thread-state__actions">
         <button type="button" class="neo-btn neo-btn--secondary" @click="loadThread()">Retry</button>
         <NuxtLink v-if="!instancesStore.isAuthenticated" to="/login" class="neo-btn neo-btn--primary">
-          Sign in
+          Sign in to reply
         </NuxtLink>
       </div>
     </div>
@@ -1431,27 +1476,37 @@ useHead({
             No messages match “{{ threadFindQuery.trim() }}”.
           </p>
 
-          <template v-for="(status, index) in visibleChatMessages" :key="status.id">
+          <div
+            v-if="chatWindowRange.topSpacerPx > 0"
+            aria-hidden="true"
+            :style="{ height: `${chatWindowRange.topSpacerPx}px` }"
+          />
+          <template v-for="entry in windowedChatMessages" :key="entry.item.id">
             <div
-              v-if="dayLabelFor(status, index)"
+              v-if="dayLabelFor(entry.item, entry.index)"
               class="chat-day-separator"
               role="separator"
-              :aria-label="dayLabelFor(status, index) || undefined"
+              :aria-label="dayLabelFor(entry.item, entry.index) || undefined"
             >
-              <span>{{ dayLabelFor(status, index) }}</span>
+              <span>{{ dayLabelFor(entry.item, entry.index) }}</span>
             </div>
             <MessageBubble
-              :status="status"
-              :mine="isMine(status)"
-              :data-status-id="status.id"
-              :show-meta="showBubbleMeta(status, index)"
-              :show-time="showBubbleTime(status, index)"
-              :join-prev="bubbleJoinsPrev(status, index)"
-              :join-next="bubbleJoinsNext(status, index)"
+              :status="entry.item"
+              :mine="isMine(entry.item)"
+              :data-status-id="entry.item.id"
+              :show-meta="showBubbleMeta(entry.item, entry.index)"
+              :show-time="showBubbleTime(entry.item, entry.index)"
+              :join-prev="bubbleJoinsPrev(entry.item, entry.index)"
+              :join-next="bubbleJoinsNext(entry.item, entry.index)"
               :participant-accts="bubbleMentionAccts"
               @deleted="onMessageDeleted"
             />
           </template>
+          <div
+            v-if="chatWindowRange.bottomSpacerPx > 0"
+            aria-hidden="true"
+            :style="{ height: `${chatWindowRange.bottomSpacerPx}px` }"
+          />
           <div ref="chatEndEl" class="chat-end" />
         </div>
 
@@ -1623,15 +1678,25 @@ useHead({
             <a :href="earlierMissing.url" target="_blank" rel="noopener noreferrer">Open original</a>
           </template>
         </p>
+        <div
+          v-if="ancestorWindowRange.topSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${ancestorWindowRange.topSpacerPx}px` }"
+        />
         <RealPostCard
-          v-for="(status, idx) in visibleAncestors"
-          :key="status.id"
-          :status="status"
+          v-for="entry in windowedAncestors"
+          :key="entry.item.id"
+          :status="entry.item"
           hide-inline-reply
-          :thread-connect="ancestorConnect(idx)"
+          :thread-connect="ancestorConnect(entry.index)"
           class="thread-post thread-post--ancestor"
           @replied="onReplyPosted"
           @deleted="onPostDeleted"
+        />
+        <div
+          v-if="ancestorWindowRange.bottomSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${ancestorWindowRange.bottomSpacerPx}px` }"
         />
 
         <div
@@ -1744,28 +1809,38 @@ useHead({
           </aside>
         </div>
 
-        <template v-for="(node, idx) in visibleReplyTree" :key="node.status.id">
+        <div
+          v-if="replyWindowRange.topSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${replyWindowRange.topSpacerPx}px` }"
+        />
+        <template v-for="entry in windowedReplyTree" :key="entry.item.status.id">
           <!-- Nesting is otherwise only visual (indent) -->
-          <p v-if="node.depth > 0" class="sr-only">{{ replyContextLabel(node) }}</p>
+          <p v-if="entry.item.depth > 0" class="sr-only">{{ replyContextLabel(entry.item) }}</p>
           <RealPostCard
-            :status="node.status"
+            :status="entry.item.status"
             hide-inline-reply
-            :thread-connect="replyConnect(node, idx, visibleReplyTree)"
+            :thread-connect="replyConnect(entry.item, entry.index, visibleReplyTree)"
             class="thread-post thread-post--reply"
-            :class="{ 'thread-post--nested': node.depth > 0 }"
-            :style="{ '--thread-depth': String(node.depth) }"
+            :class="{ 'thread-post--nested': entry.item.depth > 0 }"
+            :style="{ '--thread-depth': String(entry.item.depth) }"
             @replied="onReplyPosted"
             @deleted="onPostDeleted"
           />
           <NuxtLink
-            v-if="node.hiddenReplies"
-            :to="continueThreadTo(node)"
+            v-if="entry.item.hiddenReplies"
+            :to="continueThreadTo(entry.item)"
             class="thread-continue"
-            :style="{ '--thread-depth': String(node.depth) }"
+            :style="{ '--thread-depth': String(entry.item.depth) }"
           >
-            Continue thread ({{ node.hiddenReplies }} more {{ node.hiddenReplies === 1 ? 'reply' : 'replies' }}) →
+            Continue thread ({{ entry.item.hiddenReplies }} more {{ entry.item.hiddenReplies === 1 ? 'reply' : 'replies' }}) →
           </NuxtLink>
         </template>
+        <div
+          v-if="replyWindowRange.bottomSpacerPx > 0"
+          aria-hidden="true"
+          :style="{ height: `${replyWindowRange.bottomSpacerPx}px` }"
+        />
 
         <p
           v-if="threadFindQuery.trim() && !showFocusInSearch && !visibleAncestors.length && !visibleReplyTree.length"
@@ -1774,7 +1849,7 @@ useHead({
           No posts match “{{ threadFindQuery.trim() }}”.
         </p>
         <p v-else-if="!threadFindQuery.trim() && !descendants.length && !unseenReplyCount" class="thread-lonely">
-          {{ canReply ? 'No replies yet — be the first.' : 'No replies yet.' }}
+          No replies yet.
         </p>
         <p v-if="unseenReplyCount && !threadFindQuery.trim()" class="thread-gap" role="note">
           {{ unseenReplyCount }} {{ unseenReplyCount === 1 ? 'reply isn’t' : 'replies aren’t' }} shown — hidden, blocked, or not on your server yet.

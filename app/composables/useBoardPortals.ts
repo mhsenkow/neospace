@@ -13,7 +13,8 @@ import { useInstancesStore } from '~/stores/instances'
 import { useNotificationsStore, type ExtendedNotification } from '~/stores/notifications'
 import { useSettingsStore } from '~/stores/settings'
 import { THEME_OPTIONS, UI_OPTIONS, resolveTheme } from '~/utils/appearance'
-import { participantLabel } from '~/utils/dmHelpers'
+import { participantNamesHtml } from '~/utils/dmHelpers'
+import { richDisplayName } from '~/utils/displayName'
 import { notifLabel, notificationRoute } from '~/utils/notifHelpers'
 import { BOARD_RIGHT_PORTALS, useBoardPortal, type BoardPortal } from '~/composables/useBoardPortal'
 
@@ -59,7 +60,7 @@ export function useBoardPortals({ isMobileUi }: { isMobileUi: Ref<boolean> }) {
     const myAcct = instancesStore.currentUser?.acct || ''
     return conversationsStore.conversations.slice(0, 4).map((c) => ({
       id: c.id,
-      label: participantLabel(c),
+      labelHtml: participantNamesHtml(c),
       preview: conversationsStore.previewFor(c, myId, myAcct),
       unread: !!c.unread,
       statusId: c.lastStatus?.id || null,
@@ -68,17 +69,16 @@ export function useBoardPortals({ isMobileUi }: { isMobileUi: Ref<boolean> }) {
   })
 
   const portalActivityRows = computed(() =>
-    notificationsStore.notifications.slice(0, 4).map((n) => {
-      const who = n.account?.displayName || n.account?.username || 'Someone'
-      const verb = notifLabel(n.type)
-      return {
-        id: n.id,
-        label: `${who} ${verb}`,
-        avatar: n.account?.avatar || '',
-        notif: n,
-        unread: notificationsStore.isUnread(n),
-      }
-    }),
+    notificationsStore.notifications.slice(0, 4).map((n) => ({
+      id: n.id,
+      whoHtml: n.account
+        ? richDisplayName(n.account)
+        : 'Someone',
+      verb: notifLabel(n.type),
+      avatar: n.account?.avatar || '',
+      notif: n,
+      unread: notificationsStore.isUnread(n),
+    })),
   )
 
   const openPortalActivityRow = (notif: ExtendedNotification) => {

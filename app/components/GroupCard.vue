@@ -6,6 +6,7 @@
  */
 
 import type { Group } from '~/stores/groups'
+import { GROUP_CATEGORIES } from '~/stores/groups'
 import { useGroupsStore } from '~/stores/groups'
 import { useInstancesStore } from '~/stores/instances'
 import { useToastStore } from '~/stores/toast'
@@ -113,6 +114,16 @@ const tileStatsLine = computed(() => {
   if (props.group.postsCount == null) return ''
   return `${formatCountLabel(props.group.postsCount, 'post')} this week`
 })
+
+const categoryLabel = computed(() => {
+  const id = props.group.trending ? 'other' : props.group.category
+  return GROUP_CATEGORIES.find((c) => c.id === id)?.label || props.group.category
+})
+
+const categoryEmoji = computed(() => {
+  const id = props.group.trending ? 'other' : props.group.category
+  return GROUP_CATEGORIES.find((c) => c.id === id)?.emoji || '🏷️'
+})
 </script>
 
 <template>
@@ -145,9 +156,9 @@ const tileStatsLine = computed(() => {
         <p v-if="tileStatsLine" class="group-card__tagline group-card__tagline--stats">{{ tileStatsLine }}</p>
         <div class="group-card__meta group-card__meta--tile">
           <span class="group-card__category">
-            <span v-if="group.trending" aria-hidden="true">🔥 </span>
+            <span class="group-card__category-emoji" aria-hidden="true">{{ categoryEmoji }}</span>
             <span class="group-card__category-dot" :style="{ backgroundColor: catColor }" aria-hidden="true" />
-            {{ group.category }}
+            {{ categoryLabel }}
           </span>
         </div>
       </template>
@@ -155,9 +166,9 @@ const tileStatsLine = computed(() => {
         <span class="group-card__tag">#{{ group.tag }}</span>
         <span v-if="group.postsCount != null" class="group-card__stats">{{ tileStatsLine }}</span>
         <span class="group-card__category">
-          <span v-if="group.trending" aria-hidden="true">🔥 </span>
+          <span class="group-card__category-emoji" aria-hidden="true">{{ categoryEmoji }}</span>
           <span class="group-card__category-dot" :style="{ backgroundColor: catColor }" aria-hidden="true" />
-          {{ group.category }}
+          {{ categoryLabel }}
         </span>
       </div>
     </div>
@@ -186,7 +197,7 @@ const tileStatsLine = computed(() => {
         class="group-card__btn group-card__btn--join"
         :disabled="isPending"
         :aria-label="isPending ? undefined : `Join ${group.name}`"
-        :title="instancesStore.isAuthenticated ? 'Join this group' : 'Log in to join groups'"
+        :title="instancesStore.isAuthenticated ? 'Join this group' : 'Sign in to join groups'"
         @click="handleJoin"
       >
         <span v-if="isPending" class="group-card__spinner" aria-hidden="true" />
@@ -331,6 +342,11 @@ const tileStatsLine = computed(() => {
     gap: 0.3rem;
     color: var(--neo-text-secondary);
     text-transform: capitalize;
+  }
+
+  &__category-emoji {
+    font-size: 0.75rem;
+    line-height: 1;
   }
 
   &__category-dot {
