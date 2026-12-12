@@ -28,6 +28,9 @@ import { useColumnDnd } from '~/composables/useColumnDnd'
 import { useTimelineColumn } from '~/composables/useTimelineColumn'
 import { annotateSelfThreadBundles } from '~/utils/threadBundle'
 import { preloadFlipMedia } from '~/utils/flipPreload'
+import { useBookmarkFoldersStore } from '~/stores/bookmarkFolders'
+import { useFeedWindow } from '~/composables/useFeedWindow'
+import { triggerHaptic } from '~/utils/nativeCapabilities'
 import type { NeoIconName } from '~/utils/neoIcons'
 
 interface Props {
@@ -186,6 +189,52 @@ const {
 
 const selfThreadBundles = computed(() =>
   annotateSelfThreadBundles(displayRows.value.map((r) => r.status)),
+)
+
+const bookmarkFoldersStore = useBookmarkFoldersStore()
+const activeBookmarkFolderId = ref<string | null>(null)
+const addingFolder = ref(false)
+const newFolderName = ref('')
+
+const submitNewFolder = () => {
+  const created = bookmarkFoldersStore.createFolder(newFolderName.value)
+  if (created) {
+    activeBookmarkFolderId.value = created.id
+  }
+  newFolderName.value = ''
+  addingFolder.value = false
+}
+
+const filteredDisplayRows = computed(() => {
+  if (props.column.feedType !== 'bookmarks' || !activeBookmarkFolderId.value) {
+    return displayRows.value
+  }
+  const folder = bookmarkFoldersStore.folders.find((f) => f.id === activeBookmarkFolderId.value)
+  if (!folder) return displayRows.value
+  const idSet = new Set(folder.statusIds)
+  return displayRows.value.filter((row) => idSet.has((row.status.reblog || row.status).id))
+})
+
+const {
+  range: feedWindowRange,
+  visibleItems: windowedRows,
+  onContainerScroll: onFeedWindowScroll,
+} = useFeedWindow(filteredDisplayRows, {
+  threshold: 80,
+  overscan: 10,
+  estimatedHeight: 260,
+})
+
+const onColumnScrollPassive = (e: Event) => {
+  onFeedWindowScroll(e.currentTarget as HTMLElement | null)
+}
+
+// Haptic detent when mobile pull-to-refresh crosses threshold
+watch(
+  () => pullDistance.value >= PTR_THRESHOLD,
+  (reached, prev) => {
+    if (reached && !prev) void triggerHaptic('selection')
+  },
 )
 
 // Smart N+1 / N+2 media preloading when Flip mode is active (respects Save-Data)
@@ -893,7 +942,59 @@ onUnmounted(() => {
       class="column-scroll"
       :class="{ 'column-scroll--flip': isFlip }"
       ref="scrollContainer"
+      @scroll.passive="onColumnScrollPassive"
     >
+      <!-- Bookmark folders bar (X pattern layered over Mastodon flat bookmarks) -->
+      <div
+        v-if="column.feedType === 'bookmarks' && instancesStore.isAuthenticated"
+        class="column-folders-bar"
+        role="tablist"
+        aria-label="Bookmark folders"
+      >
+        <button
+          type="button"
+          class="column-folder-chip"
+          :class="{ 'is-active': activeBookmarkFolderId === null }"
+          role="tab"
+          :aria-selected="activeBookmarkFolderId === null"
+          @click="activeBookmarkFolderId = null"
+        >
+          All
+        </button>
+        <button
+          v-for="folder in bookmarkFoldersStore.folders"
+          :key="folder.id"
+          type="button"
+          class="column-folder-chip"
+          :class="{ 'is-active': activeBookmarkFolderId === folder.id }"
+          role="tab"
+          :aria-selected="activeBookmarkFolderId === folder.id"
+          @click="activeBookmarkFolderId = folder.id"
+        >
+          {{ folder.name }}
+          <span v-if="folder.statusIds.length" class="column-folder-chip__count">{{ folder.statusIds.length }}</span>
+        </button>
+        <form v-if="addingFolder" class="column-folder-form" @submit.prevent="submitNewFolder">
+          <input
+            v-model="newFolderName"
+            type="text"
+            class="column-folder-input"
+            placeholder="Folder name…"
+            maxlength="48"
+            aria-label="New bookmark folder name"
+            @keydown.escape="addingFolder = false"
+          />
+          <button type="submit" class="column-folder-chip is-active">Add</button>
+        </form>
+        <button
+          v-else
+          type="button"
+          class="column-folder-chip column-folder-chip--add"
+          @click="addingFolder = true"
+        >
+          + Folder
+        </button>
+      </div>
       <!-- Mobile pull-to-refresh affordance -->
       <div
         v-if="pullDistance > 0 || isRefreshing"
@@ -1036,7 +1137,7 @@ onUnmounted(() => {
         >
           <template v-if="isFlip">
             <RealPostCard
-              v-for="(row, idx) in displayRows"
+              v-for="(row, idx) in filteredDisplayRows"
               :key="row.key"
               :status="row.status"
               :column-id="column.id"
@@ -1047,15 +1148,25 @@ onUnmounted(() => {
             />
           </template>
           <template v-else>
+            <div
+              v-if="feedWindowRange.topSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${feedWindowRange.topSpacerPx}px` }"
+            />
             <RealPostCard
-              v-for="(row, idx) in displayRows"
-              :key="row.key"
-              :status="row.status"
+              v-for="entry in windowedRows"
+              :key="entry.item.key"
+              :status="entry.item.status"
               :column-id="column.id"
-              :thread-connector="selfThreadBundles.get((row.status.reblog || row.status).id)?.connector"
-              :class="{ 'post-list-enter': enteringKeys.has(row.key) }"
-              :aria-posinset="idx + 1"
+              :thread-connector="selfThreadBundles.get((entry.item.status.reblog || entry.item.status).id)?.connector"
+              :class="{ 'post-list-enter': enteringKeys.has(entry.item.key) }"
+              :aria-posinset="entry.index + 1"
               :aria-setsize="feedSetSize"
+            />
+            <div
+              v-if="feedWindowRange.bottomSpacerPx > 0"
+              aria-hidden="true"
+              :style="{ height: `${feedWindowRange.bottomSpacerPx}px` }"
             />
           </template>
         </div>
@@ -2179,5 +2290,67 @@ onUnmounted(() => {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+.column-folders-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem var(--neo-card-pad-x, 1rem);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--neo-divider-hairline, var(--neo-border-subtle));
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.column-folder-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--neo-border);
+  background: transparent;
+  color: var(--neo-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+
+  &.is-active {
+    background: var(--neo-accent-subtle, color-mix(in srgb, var(--neo-accent) 16%, transparent));
+    border-color: var(--neo-accent);
+    color: var(--neo-accent);
+  }
+
+  &--add {
+    border-style: dashed;
+  }
+
+  &__count {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
+    font-size: 0.72rem;
+  }
+}
+
+.column-folder-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+}
+
+.column-folder-input {
+  width: 112px;
+  padding: 0.22rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--neo-accent);
+  background: var(--neo-bg-elevated, var(--neo-bg-secondary));
+  color: var(--neo-text);
+  font-size: 0.78rem;
 }
 </style>

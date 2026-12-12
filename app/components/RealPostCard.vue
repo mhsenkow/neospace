@@ -71,6 +71,8 @@ import { fetchStatusTranslation, languagesDiffer } from '~/utils/statusTranslate
 import { extractQuoteInfo, canQuoteStatus, type QuotePreview, type StatusWithQuote } from '~/utils/quotePost'
 import { fetchStatusHistory, type StatusEditRevision } from '~/utils/statusHistory'
 import { extractPrimaryTopicTag } from '~/utils/topicTag'
+import { buildPostShareActions } from '~/utils/postShareActions'
+import { useBookmarkFoldersStore } from '~/stores/bookmarkFolders'
 import { triggerHaptic } from '~/utils/nativeCapabilities'
 
 /** Reply couldn't import the post: say which server, and offer its own web page (does the import server-side) */
@@ -901,21 +903,36 @@ const onShareSelect = async (id: string) => {
     return
   }
   if (id === 'reader') {
-    const plain = stripHtml(displayStatus.value.content || '')
-    useReaderMode().openReader({
-      authorName: displayStatus.value.account?.displayName || displayStatus.value.account?.username || 'Author',
-      authorHandle: accountHandle.value,
-      authorAvatar: displayStatus.value.account?.avatar,
-      publishedAt: displayStatus.value.createdAt,
-      html: safeContent.value,
-      sourceUrl: statusUrl.value || undefined,
-      plainText: plain,
-    })
+    openReaderView()
+    return
+  }
+  if (id.startsWith('folder:')) {
+    const folderId = id.slice('folder:'.length)
+    const added = bookmarkFoldersStore.toggleStatusInFolder(folderId, displayStatus.value.id)
+    const folder = bookmarkFoldersStore.folders.find((f) => f.id === folderId)
+    if (folder) {
+      toastStore.show({ message: added ? `Saved to “${folder.name}”` : `Removed from “${folder.name}”` })
+    }
     return
   }
   if (id === 'original' && statusUrl.value) {
     window.open(statusUrl.value, '_blank', 'noopener,noreferrer')
   }
+}
+
+const bookmarkFoldersStore = useBookmarkFoldersStore()
+
+const openReaderView = () => {
+  const plain = stripHtml(displayStatus.value.content || '')
+  useReaderMode().openReader({
+    authorName: displayStatus.value.account?.displayName || displayStatus.value.account?.username || 'Author',
+    authorHandle: accountHandle.value,
+    authorAvatar: displayStatus.value.account?.avatar,
+    publishedAt: displayStatus.value.createdAt,
+    html: safeContent.value,
+    sourceUrl: statusUrl.value || undefined,
+    plainText: plain,
+  })
 }
 
 const onBoostSelect = (id: string) => {
@@ -924,24 +941,22 @@ const onBoostSelect = (id: string) => {
   if (id === 'quote') void openQuoteComposer()
 }
 
-const shareActions = computed(() => {
-  const items: { id: string; label: string; hint?: string }[] = [
-    { id: 'copy', label: 'Copy link', hint: 'Share the original post URL' },
-  ]
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    items.push({ id: 'system', label: 'Share via…', hint: 'Messages, apps, and more' })
-  }
-  if (canInteract.value && canQuote.value) {
-    items.push({ id: 'quote', label: 'Quote', hint: 'Post with your comment' })
-  }
-  if (isRssItem.value || stripHtml(displayStatus.value.content || '').length > 480) {
-    items.push({ id: 'reader', label: 'Reader view', hint: 'Clean 62ch distraction-free reading' })
-  }
-  if (statusUrl.value) {
-    items.push({ id: 'original', label: 'Open original', hint: 'View on the author’s server' })
-  }
-  return items
-})
+const shareActions = computed(() =>
+  buildPostShareActions({
+    hasSystemShare: typeof navigator !== 'undefined' && typeof navigator.share === 'function',
+    canInteract: canInteract.value,
+    canQuote: canQuote.value,
+    isRssItem: isRssItem.value,
+    plainTextLength: stripHtml(displayStatus.value.content || '').length,
+    hasStatusUrl: Boolean(statusUrl.value),
+    isBookmarked: Boolean(displayStatus.value.bookmarked),
+    folders: bookmarkFoldersStore.folders.map((f) => ({
+      id: f.id,
+      name: f.name,
+      containsStatus: f.statusIds.includes(displayStatus.value.id),
+    })),
+  }),
+)
 
 const boostActions = computed(() => {
   const actions = [{ id: 'repost', label: 'Repost', hint: 'Share to your followers' }]
@@ -1720,7 +1735,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           :edited-at="displayStatus.editedAt"
           :topic-tag="!isFlip ? extractPrimaryTopicTag(displayStatus) : null"
           :thread-to="threadTo"
-          :in-app-profile="!!(accountProfileTo || displayStatus.account?.acct)"
+          :in-app-profile="!isRssItem && !!(accountProfileTo || displayStatus.account?.acct)"
           @profile-click="onHeaderProfileClick"
           @edit-history="openEditHistory"
           @topic-click="(tag) => router.push(`/groups/${encodeURIComponent(tag)}`)"
@@ -1919,8 +1934,29 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           />
         </template>
 
+        <!-- RSS items get a dedicated 1-tap Reader + Open + Share bar instead of disabled Mastodon actions -->
+        <div v-if="isRssItem" class="status-rss-bar">
+          <button type="button" class="status-rss-btn status-rss-btn--primary" @click.stop="openReaderView">
+            Reader view
+          </button>
+          <a
+            v-if="statusUrl"
+            :href="statusUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="status-rss-btn"
+            @click.stop
+          >
+            Open article
+          </a>
+          <button type="button" class="status-rss-btn" @click.stop="handleShare">
+            Share
+          </button>
+        </div>
+
         <!-- Threads order: Like · Reply · Repost · Share + trailing Save -->
         <PostActionBar
+          v-else
           :status="displayStatus"
           :can-interact="canInteract"
           :is-favouriting="isFavouriting"
@@ -3122,6 +3158,40 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
         padding-inline: 1.25rem 4.5rem;
       }
     }
+  }
+}
+
+.status-rss-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.status-rss-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--neo-border);
+  background: transparent;
+  color: var(--neo-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--neo-text);
+    border-color: var(--neo-text-muted);
+  }
+
+  &--primary {
+    border-color: color-mix(in srgb, var(--neo-accent) 45%, transparent);
+    background: color-mix(in srgb, var(--neo-accent) 12%, transparent);
+    color: var(--neo-accent);
   }
 }
 </style>
