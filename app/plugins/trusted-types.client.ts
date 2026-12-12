@@ -4,8 +4,10 @@
  *  - default: enforces same-origin + Turnstile allowlist on createScriptURL
  *  - dompurify: used by DOMPurify RETURN_TRUSTED_TYPE
  *  - loomspace: explicit app policy alias
+ *  - vue: created by Vue itself (must be allowed in CSP `trusted-types … vue`)
  *
  * CSP `require-trusted-types-for 'script'` forces script sinks through these policies.
+ * CSP also needs `allow-duplicates` so Vue/DOMPurify can re-create named policies after HMR/boot.
  */
 import { isAllowedTrustedScriptUrl } from '~/utils/trustedTypes'
 

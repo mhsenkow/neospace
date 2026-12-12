@@ -33,6 +33,8 @@ const readDismissed = () => {
  */
 let dismissed: Ref<boolean> | null = null
 let visitCount: Ref<number> | null = null
+/** Visit bump is process-wide — layout + banners all call useInstallApp(). */
+let visitCountedThisLoad = false
 
 export function useInstallApp() {
   const { $pwa } = useNuxtApp()
@@ -42,6 +44,15 @@ export function useInstallApp() {
   const visitCountRef = visitCount
 
   onMounted(() => {
+    if (visitCountedThisLoad) {
+      try {
+        visitCountRef.value = Number(localStorage.getItem(VISIT_COUNT_KEY) || '0')
+      } catch {
+        /* keep */
+      }
+      return
+    }
+    visitCountedThisLoad = true
     try {
       const n = Number(localStorage.getItem(VISIT_COUNT_KEY) || '0') + 1
       localStorage.setItem(VISIT_COUNT_KEY, String(n))
