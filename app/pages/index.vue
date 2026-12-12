@@ -466,7 +466,7 @@ useHead({ title: 'Home | LoomSpace' })
           :inert="slideInert(idx + EDGE_LEFT)"
           :paused="isColumnHidden(column.id)"
           :column="column"
-          :is-first="idx === 0"
+          :is-first="idx === columnsStore.columns.findIndex((c) => isTimelineFeed(c.feedType))"
           :is-last="idx === columnsStore.columns.length - 1"
           :can-remove="columnsStore.canRemoveColumn"
           :can-reorder="columnsStore.isMultiColumn"

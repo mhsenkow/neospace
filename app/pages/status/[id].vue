@@ -1137,10 +1137,15 @@ const pollPublicReplies = async () => {
 const showPendingReplies = () => {
   const pending = pendingThread.value
   if (!pending) return
+  const stream = document.querySelector('.thread-stream') as HTMLElement | null
+  const prevTop = stream?.scrollTop ?? 0
   focusStatus.value = pending.status
   ancestors.value = pending.ancestors
   descendants.value = pending.descendants
   pendingThread.value = null
+  nextTick(() => {
+    if (stream) stream.scrollTop = prevTop
+  })
 }
 
 const startThreadPoll = () => {
@@ -1606,6 +1611,7 @@ useHead({
           v-if="pendingThread"
           type="button"
           class="thread-new-pill"
+          aria-live="polite"
           @click="showPendingReplies"
         >
           {{ pendingThread.newCount }} new {{ pendingThread.newCount === 1 ? 'reply' : 'replies' }}

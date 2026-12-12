@@ -18,7 +18,8 @@ definePageMeta({
 </script>
 
 <template>
-  <main class="privacy">
+  <a href="#privacy-main" class="privacy-skip">Skip to content</a>
+  <main id="privacy-main" class="privacy" tabindex="-1">
     <header class="privacy__head">
       <NuxtLink to="/" class="privacy__mark" aria-label="LoomSpace home">LS</NuxtLink>
       <h1>Privacy</h1>
@@ -97,6 +98,22 @@ definePageMeta({
   color: var(--neo-text-primary);
   font-family: var(--neo-font-family);
   line-height: 1.5;
+}
+
+.privacy-skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 10;
+  padding: 0.5rem 0.75rem;
+  background: var(--neo-accent);
+  color: var(--neo-text-on-accent, #111);
+  text-decoration: none;
+
+  &:focus {
+    left: 0.75rem;
+    top: 0.75rem;
+  }
 }
 
 .privacy__head {

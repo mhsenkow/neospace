@@ -374,6 +374,9 @@ useHead({
                   : 'No groups found in this category.'
               }}
             </p>
+            <NuxtLink to="/groups" class="neo-btn neo-btn--primary neo-btn--sm" @click.prevent="searchQuery = 'fediverse'">
+              Try #fediverse
+            </NuxtLink>
           </div>
 
           <p v-if="groupsStore.isLoading && filteredGroups.length > 0" class="groups-refreshing" role="status">

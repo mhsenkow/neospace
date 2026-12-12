@@ -25,6 +25,21 @@ const connectingTo = ref<string | null>(null)
 const pickerRef = ref<{ setError: (msg: string | null) => void } | null>(null)
 const reauthBusy = ref<Record<string, boolean>>({})
 
+const LAST_MASTODON_HOST_KEY = 'loomspace-last-mastodon-host-v1'
+const lastMastodonHost = ref('')
+
+function rememberMastodonHost(url: string) {
+  if (typeof localStorage === 'undefined') return
+  const host = url.replace(/^https?:\/\//, '').replace(/\/.*$/, '').trim()
+  if (!host) return
+  try {
+    localStorage.setItem(LAST_MASTODON_HOST_KEY, host)
+    lastMastodonHost.value = host
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Adding another account while already signed in */
 const isAddMode = computed(() => route.query.add === '1' || route.query.add === 'true')
 
@@ -77,6 +92,13 @@ const onPageShow = (e: PageTransitionEvent) => {
 
 onMounted(async () => {
   window.addEventListener('pageshow', onPageShow)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      lastMastodonHost.value = localStorage.getItem(LAST_MASTODON_HOST_KEY) || ''
+    } catch {
+      /* ignore */
+    }
+  }
 
   // Fast path: stored tokens mean we're already signed in — don't wait on network verify
   if (!isAddMode.value && typeof localStorage !== 'undefined') {
@@ -116,6 +138,7 @@ const startLogin = async (url: string) => {
   isConnecting.value = true
   connectingTo.value = host
   pickerRef.value?.setError(null)
+  rememberMastodonHost(url)
 
   try {
     const authUrl = await instancesStore.loginWithInstance(url, {
@@ -152,6 +175,7 @@ const reauthAccount = async (instance: ConnectedInstance) => {
 }
 
 const watchServer = async (url: string) => {
+  rememberMastodonHost(url)
   try {
     const instance = await instancesStore.addInstance(url)
     const host = instance.url.replace(/^https?:\/\//, '')
@@ -282,6 +306,7 @@ definePageMeta({
       <template v-else>
         <ServerPicker
           ref="pickerRef"
+          :initial-query="lastMastodonHost"
           :submit-label="isAddMode ? 'Add account on this server' : 'Sign in on this server'"
           show-known-servers
           allow-watch

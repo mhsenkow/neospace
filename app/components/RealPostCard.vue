@@ -322,7 +322,19 @@ const prefersReducedMotion = usePrefersReducedMotion()
 const contentExpanded = ref(props.forceExpanded)
 const contentEl = ref<HTMLElement | null>(null)
 const contentOverflows = ref(false)
-/** CW / sensitive media revealed by the reader */
+/** CW / sensitive media revealed by the reader (remembered for this session per status) */
+const revealedSensitiveIds =
+  typeof sessionStorage !== 'undefined'
+    ? (() => {
+        try {
+          const raw = sessionStorage.getItem('loomspace-sensitive-revealed-v1')
+          return new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
+        } catch {
+          return new Set<string>()
+        }
+      })()
+    : new Set<string>()
+
 const mediaRevealed = ref(false)
 const cwOpen = ref(false)
 
@@ -351,6 +363,30 @@ watch(
   applyReadingPrefs,
   { immediate: true },
 )
+
+watch(
+  () => displayStatus.value.id,
+  (id) => {
+    mediaRevealed.value = id ? revealedSensitiveIds.has(id) : false
+    cwOpen.value = false
+    applyReadingPrefs()
+  },
+  { immediate: true },
+)
+
+watch(mediaRevealed, (on) => {
+  const id = displayStatus.value.id
+  if (!on || !id) return
+  revealedSensitiveIds.add(id)
+  try {
+    sessionStorage.setItem(
+      'loomspace-sensitive-revealed-v1',
+      JSON.stringify([...revealedSensitiveIds].slice(-200)),
+    )
+  } catch {
+    /* ignore */
+  }
+})
 
 const onCwToggle = (e: Event) => {
   cwOpen.value = (e.target as HTMLDetailsElement).open
@@ -455,7 +491,7 @@ watch(
 )
 const showFollowBadge = computed(() => {
   if (isRssItem.value) return false
-  if (!instancesStore.hasAuthenticatedInstance || isOwnPost.value || isFlip.value) return false
+  if (!instancesStore.hasAuthenticatedInstance || isOwnPost.value) return false
   const rel = authorRelationship.value
   if (!rel) return true
   return !rel.following && !rel.requested && !rel.blocking && !rel.blockedBy
@@ -721,7 +757,7 @@ const {
     void handleFavourite()
   },
   onReply: () => {
-    openThreadPeek(true)
+    handleReply()
   },
 })
 
@@ -835,6 +871,13 @@ const openQuoteComposer = async () => {
     initialText: '',
     quoteUrl: url,
     contextPost,
+    onPosted: () => {
+      toastStore.show({
+        message: 'Quote posted',
+        actionLabel: 'View',
+        onAction: () => openThread(),
+      })
+    },
   })
 }
 
@@ -865,7 +908,15 @@ const copyLink = async () => {
     await navigator.clipboard.writeText(url)
     toastStore.show({ message: 'Link copied', duration: 2000 })
   } catch {
-    prompt('Copy this link:', url)
+    toastStore.show({
+      message: 'Copy manually',
+      duration: 8000,
+      actionLabel: 'Select',
+      onAction: () => {
+        void navigator.clipboard?.writeText?.(url).catch(() => {})
+        toastStore.show({ message: url, duration: 10000 })
+      },
+    })
   }
 }
 
@@ -887,9 +938,11 @@ const onShareSelect = async (id: string) => {
   }
   if (id === 'system') {
     const url = statusUrl.value
-    if (!url || !navigator.share) return
+    if (!url) return
     try {
-      await navigator.share({
+      const { shareViaNativeOrWeb } = await import('~/utils/nativeCapabilities')
+      await shareViaNativeOrWeb({
+        title: 'LoomSpace',
         text: stripHtml(displayStatus.value.content).slice(0, 200),
         url,
       })
@@ -1520,7 +1573,7 @@ const onCardKeydown = (e: KeyboardEvent) => {
   const t = e.target as HTMLElement
   if (t.closest('a, button, input, textarea, summary, [role="button"]')) return
   e.preventDefault()
-  openThread()
+  viewThread()
 }
 
 const onContentClick = (e: MouseEvent) => {
@@ -1580,21 +1633,27 @@ const onContentClick = (e: MouseEvent) => {
 }
 
 const openLightbox = (media: mastodon.v1.MediaAttachment) => {
-  // Only images (with a src) go in the gallery — index by id, not by the
-  // attachment position, or a video/audio before the image opens the wrong one.
-  const images = (displayStatus.value.mediaAttachments || []).filter(
-    (m) => m.type === 'image' && !!(m.url || m.previewUrl),
+  // Images + video/gifv with a playable src — index by id so mixed media stays correct.
+  const gallery = (displayStatus.value.mediaAttachments || []).filter(
+    (m) =>
+      (m.type === 'image' || m.type === 'video' || m.type === 'gifv') &&
+      !!(m.url || m.previewUrl),
   )
-  const items = images.map((m, i) => ({
+  const items = gallery.map((m, i) => ({
     src: (m.url || m.previewUrl)!,
     alt:
       m.description ||
-      (images.length > 1 ? `Image ${i + 1} of ${images.length}` : 'Image without description'),
+      (gallery.length > 1
+        ? `${m.type === 'image' ? 'Image' : 'Video'} ${i + 1} of ${gallery.length}`
+        : m.type === 'image'
+          ? 'Image without description'
+          : 'Video without description'),
     caption: m.description?.trim() || undefined,
     preview: m.previewUrl && m.previewUrl !== m.url ? m.previewUrl : undefined,
     meta: mediaAttachmentLoupeMeta(m),
+    mediaType: m.type as 'image' | 'video' | 'gifv',
   }))
-  const index = images.findIndex((m) => m.id === media.id)
+  const index = gallery.findIndex((m) => m.id === media.id)
   const current = items[index]
   if (!current) return
   overlayStore.openLightbox({ ...current, items, index })
@@ -1622,7 +1681,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
     tabindex="0"
     @keydown="onCardKeydown"
     @dblclick="onDoubleTapLike"
-    @touchend.passive="onDoubleTapLike"
+    @touchend="onDoubleTapLike"
   >
     <div
       v-if="swipeIntent !== 'none' && Math.abs(swipeOffset) > 20"
@@ -1792,7 +1851,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           {{ isTranslating ? 'Translating…' : 'Translate' }}
         </button>
 
-        <div v-if="topicTags.length && contentOverflows && !contentExpanded" class="status-topics">
+        <div v-if="topicTags.length" class="status-topics">
           <button
             v-for="tag in topicTags"
             :key="tag"
@@ -1936,6 +1995,10 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
 
         <!-- RSS items get a dedicated 1-tap Reader + Open + Share bar instead of disabled Mastodon actions -->
         <div v-if="isRssItem" class="status-rss-bar">
+          <span
+            v-if="(displayStatus as ExtendedStatus & { _rssFeedTitle?: string })._rssFeedTitle"
+            class="status-rss-feed"
+          >{{ (displayStatus as ExtendedStatus & { _rssFeedTitle?: string })._rssFeedTitle }}</span>
           <button type="button" class="status-rss-btn status-rss-btn--primary" @click.stop="openReaderView">
             Reader view
           </button>
@@ -1966,6 +2029,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
           :like-pop="likePop"
           :boost-pop="boostPop"
           :bookmark-pop="bookmarkPop"
+          :compact="isFlip"
           @favourite="handleFavourite"
           @reply="handleReply"
           @boost="handleBoost"
@@ -1977,6 +2041,7 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
         <!-- Engagement summary / thread teaser -->
         <div v-if="(engagementSummary || hasReplies) && !hideInlineReply" class="status-footer-row">
           <button
+            type="button"
             class="status-thread-preview"
             @click="viewThread"
           >
@@ -3167,6 +3232,14 @@ const openLightbox = (media: mastodon.v1.MediaAttachment) => {
   align-items: center;
   gap: 0.45rem;
   margin-top: 0.65rem;
+}
+
+.status-rss-feed {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--neo-text-muted);
+  letter-spacing: 0.02em;
+  margin-right: 0.15rem;
 }
 
 .status-rss-btn {

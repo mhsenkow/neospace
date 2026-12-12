@@ -8,7 +8,20 @@ const BODY = JSON.stringify({
     details: [
       {
         appID: 'WC44W2QVE4.io.ibm.neospace',
-        paths: ['/auth/callback', '/auth/callback/*'],
+        paths: [
+          '/auth/callback',
+          '/auth/callback/*',
+          '/status/*',
+          '/groups/*',
+          '/profile',
+          '/profile/*',
+          '/explore',
+          '/explore/*',
+          '/messages',
+          '/messages/*',
+          '/notifications',
+          '/notifications/*',
+        ],
       },
     ],
   },

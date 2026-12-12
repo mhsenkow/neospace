@@ -451,7 +451,7 @@ useHead(() => ({ title: pageTitle.value }))
                     {{
                       c.lastStatus
                         ? conversationsStore.previewFor(c, myId, myAcct)
-                        : 'No messages yet'
+                        : 'No messages yet — pull to refresh or remove this chat'
                     }}
                   </p>
                   <p v-if="participantAccts(c)" class="messages-row__accts">{{ participantAccts(c) }}</p>

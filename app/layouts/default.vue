@@ -183,7 +183,8 @@ const showPeekCompose = computed(() => {
   if (isSidebarShell.value) return false
   if (!showMobileNav.value || !navChromeHidden.value) return false
   if (!instancesStore.hasAuthenticatedInstance || composeSheet.open) return false
-  if (path.value !== '/') return false
+  // Home board + Explore — both are “start a post” contexts on phone peek
+  if (path.value !== '/' && path.value !== '/explore') return false
   const portal = boardPortal.value
   if (
     portal === 'search' ||

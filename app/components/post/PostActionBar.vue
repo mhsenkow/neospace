@@ -6,7 +6,7 @@
 import type { mastodon } from 'masto'
 import { formatCompactCount } from '~/utils/formatCount'
 
-defineProps<{
+const props = defineProps<{
   status: mastodon.v1.Status
   canInteract: boolean
   isFavouriting: boolean
@@ -16,6 +16,8 @@ defineProps<{
   likePop: boolean
   boostPop: boolean
   bookmarkPop: boolean
+  /** Flip mode: Like + Reply + Share only */
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -26,17 +28,27 @@ const emit = defineEmits<{
   bookmark: []
   prewarm: []
 }>()
+
+const guestHint = computed(() => (props.canInteract ? undefined : 'Sign in to interact'))
 </script>
 
 <template>
-  <footer class="status-actions" @pointerenter="emit('prewarm')" @focusin="emit('prewarm')">
+  <footer
+    class="status-actions"
+    :class="{ 'status-actions--guest': !canInteract, 'status-actions--compact': compact }"
+    @pointerenter="emit('prewarm')"
+    @focusin="emit('prewarm')"
+  >
       <button
+        type="button"
         class="status-action status-action--like"
         :class="{
           'status-action--liked': status.favourited,
           'status-action--pop': likePop,
+          'status-action--locked': !canInteract,
         }"
-        :aria-disabled="isFavouriting || undefined"
+        :aria-disabled="isFavouriting || !canInteract || undefined"
+        :title="guestHint"
         :aria-label="(status.favouritesCount ?? 0) > 0 ? `Like, ${formatCompactCount(status.favouritesCount)}` : 'Like'"
         :aria-pressed="!!status.favourited"
         @click.stop="!isFavouriting && emit('favourite')"
@@ -46,8 +58,15 @@ const emit = defineEmits<{
       </button>
 
       <button
+        type="button"
         class="status-action status-action--reply"
+        :class="{
+          'status-action--replying': isOpeningReply,
+          'status-action--locked': !canInteract,
+        }"
         :aria-label="(status.repliesCount ?? 0) > 0 ? `Reply, ${formatCompactCount(status.repliesCount)}` : 'Reply'"
+        :aria-disabled="isOpeningReply || !canInteract || undefined"
+        :title="guestHint"
         :disabled="isOpeningReply"
         @click.stop="emit('reply')"
       >
@@ -56,12 +75,16 @@ const emit = defineEmits<{
       </button>
 
       <button
+        v-if="!compact"
+        type="button"
         class="status-action status-action--boost"
         :class="{
           'status-action--boosted': status.reblogged,
           'status-action--boost-pop': boostPop,
+          'status-action--locked': !canInteract,
         }"
-        :aria-disabled="isBoosting || undefined"
+        :aria-disabled="isBoosting || !canInteract || undefined"
+        :title="guestHint"
         :aria-label="(status.reblogsCount ?? 0) > 0 ? `Repost, ${formatCompactCount(status.reblogsCount)}` : 'Repost'"
         :aria-haspopup="canInteract && !status.reblogged ? 'dialog' : undefined"
         :aria-pressed="!!status.reblogged"
@@ -72,6 +95,7 @@ const emit = defineEmits<{
       </button>
 
       <button
+        type="button"
         class="status-action status-action--share"
         aria-label="Share"
         aria-haspopup="dialog"
@@ -81,12 +105,16 @@ const emit = defineEmits<{
       </button>
 
       <button
+        v-if="!compact"
+        type="button"
         class="status-action status-action--bookmark"
         :class="{
           'status-action--bookmarked': status.bookmarked,
           'status-action--bookmark-pop': bookmarkPop,
+          'status-action--locked': !canInteract,
         }"
-        :aria-disabled="isBookmarking || undefined"
+        :aria-disabled="isBookmarking || !canInteract || undefined"
+        :title="guestHint"
         aria-label="Bookmark"
         :aria-pressed="!!status.bookmarked"
         @click.stop="!isBookmarking && emit('bookmark')"
@@ -292,6 +320,10 @@ const emit = defineEmits<{
   &--boost-pop svg,
   &--boost-pop .neo-icon {
     animation: repost-spin var(--neo-dur-normal, 240ms) var(--neo-ease-spring) both;
+  }
+
+  &--locked {
+    opacity: 0.55;
   }
 
   // Reply active = accent blue

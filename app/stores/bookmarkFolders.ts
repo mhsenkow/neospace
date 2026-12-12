@@ -1,9 +1,10 @@
 /**
  * Client-side Bookmark Folders layered over Mastodon's flat bookmarks API (X pattern).
- * Persisted locally per device and exportable via Workspace Backup.
+ * Persisted locally per account on this device and exportable via Workspace Backup.
  */
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useInstancesStore } from '~/stores/instances'
 
 export interface BookmarkFolder {
   id: string
@@ -12,12 +13,16 @@ export interface BookmarkFolder {
   createdAt: number
 }
 
-const STORAGE_KEY = 'loomspace-bookmark-folders-v1'
+export const BOOKMARK_FOLDERS_STORAGE_BASE = 'loomspace-bookmark-folders-v1'
 
-function loadFolders(): BookmarkFolder[] {
+function storageKeyFor(accountId: string | null | undefined): string {
+  return accountId ? `${BOOKMARK_FOLDERS_STORAGE_BASE}:${accountId}` : BOOKMARK_FOLDERS_STORAGE_BASE
+}
+
+function loadFolders(key: string): BookmarkFolder[] {
   if (typeof localStorage === 'undefined') return []
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -30,23 +35,61 @@ function loadFolders(): BookmarkFolder[] {
   }
 }
 
-function saveFolders(list: BookmarkFolder[]) {
+function saveFolders(key: string, list: BookmarkFolder[]) {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 40)))
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 40)))
   } catch {
     /* ignore quota */
   }
 }
 
-export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
-  const folders = ref<BookmarkFolder[]>(loadFolders())
+function migrateLegacyFoldersToAccount(accountId: string) {
+  if (typeof localStorage === 'undefined') return
+  const scoped = storageKeyFor(accountId)
+  if (localStorage.getItem(scoped)) return
+  const legacy = localStorage.getItem(BOOKMARK_FOLDERS_STORAGE_BASE)
+  if (!legacy) return
+  try {
+    localStorage.setItem(scoped, legacy)
+    localStorage.removeItem(BOOKMARK_FOLDERS_STORAGE_BASE)
+  } catch {
+    /* ignore */
+  }
+}
 
-  const persist = () => saveFolders(folders.value)
+/** Drop one account's folders when they sign out of this device */
+export function purgeBookmarkFolders(accountId: string) {
+  if (typeof localStorage === 'undefined' || !accountId) return
+  try {
+    localStorage.removeItem(storageKeyFor(accountId))
+  } catch {
+    /* ignore */
+  }
+}
+
+export const useBookmarkFoldersStore = defineStore('bookmarkFolders', () => {
+  const instancesStore = useInstancesStore()
+  const folders = ref<BookmarkFolder[]>([])
+  let persistKey = storageKeyFor(null)
+
+  const loadForActiveAccount = () => {
+    const accountId = instancesStore.activeAccountId
+    if (accountId) migrateLegacyFoldersToAccount(accountId)
+    persistKey = storageKeyFor(accountId)
+    folders.value = loadFolders(persistKey)
+  }
+
+  const persist = () => saveFolders(persistKey, folders.value)
+
+  if (import.meta.client) {
+    watch(() => instancesStore.activeAccountId, loadForActiveAccount, { immediate: true })
+  }
 
   function createFolder(name: string): BookmarkFolder | null {
     const clean = name.trim().slice(0, 48)
     if (!clean) return null
+    if (folders.value.length >= 40) return null
     const row: BookmarkFolder = {
       id: `bf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: clean,

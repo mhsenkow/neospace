@@ -44,6 +44,9 @@ const emit = defineEmits<{
       <span v-if="quote.spoilerText" class="status-quote-card__cw">
         CW: {{ quote.spoilerText }}
       </span>
+      <span v-else-if="quote.sensitive" class="status-quote-card__cw">
+        Sensitive content — open to view
+      </span>
       <span v-else class="status-quote-card__text">{{ quote.text }}</span>
     </span>
     <img

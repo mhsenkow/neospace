@@ -19,6 +19,7 @@ export function useMastodonLists() {
   const lists = useState<MastodonListRow[]>('neo-mastodon-lists', () => [])
   const loading = useState('neo-mastodon-lists-loading', () => false)
   const loadedFor = useState<string | null>('neo-mastodon-lists-account', () => null)
+  const error = useState<string | null>('neo-mastodon-lists-error', () => null)
 
   const activeClientOrThrow = () => {
     const accountId = instances.activeAccountId
@@ -37,6 +38,7 @@ export function useMastodonLists() {
     }
     if (!force && loadedFor.value === accountId && lists.value.length) return
     loading.value = true
+    error.value = null
     try {
       const client = instances.getClient(accountId)
       const rows: MastodonListRow[] = []
@@ -56,8 +58,8 @@ export function useMastodonLists() {
       }
       lists.value = rows
       loadedFor.value = accountId
-    } catch {
-      lists.value = []
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : 'Couldn’t load lists'
     } finally {
       loading.value = false
     }
@@ -159,6 +161,7 @@ export function useMastodonLists() {
   return {
     lists,
     loading,
+    error,
     refresh,
     createList,
     updateList,

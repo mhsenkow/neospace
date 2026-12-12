@@ -1,10 +1,14 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+const publicSiteUrl = (process.env.NUXT_PUBLIC_SITE_URL || 'https://neospace.ibm.io').replace(/\/$/, '')
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: process.env.NODE_ENV === 'development' },
 
   runtimeConfig: {
     public: {
+      /** Canonical site origin for OG URLs and deep links */
+      siteUrl: publicSiteUrl,
       /** Cloudflare Turnstile site key — optional; pairs with TURNSTILE_SECRET_KEY on Pages */
       turnstileSiteKey: process.env.NUXT_PUBLIC_TURNSTILE_SITE_KEY || '',
     },
@@ -88,21 +92,21 @@ export default defineNuxtConfig({
           short_name: 'Compose',
           description: 'Start a new post',
           url: '/?compose=1',
-          icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+          icons: [{ src: '/icons/icon-192-maskable.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }],
         },
         {
           name: 'Activity',
           short_name: 'Activity',
           description: 'Mentions, likes, and follows',
           url: '/notifications',
-          icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+          icons: [{ src: '/icons/icon-192-maskable.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }],
         },
         {
           name: 'Messages',
           short_name: 'Messages',
           description: 'Direct messages',
           url: '/messages',
-          icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+          icons: [{ src: '/icons/icon-192-maskable.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }],
         },
       ],
       icons: [
@@ -202,7 +206,7 @@ export default defineNuxtConfig({
         { property: 'og:type', content: 'website' },
         { property: 'og:title', content: 'LoomSpace' },
         { property: 'og:description', content: 'A multi-column Fediverse client — feeds, groups, and multi-server logins.' },
-        { property: 'og:image', content: 'https://neospace.ibm.io/og-image.png' },
+        { property: 'og:image', content: `${publicSiteUrl}/og-image.png` },
         { property: 'og:image:width', content: '1200' },
         { property: 'og:image:height', content: '630' },
         { property: 'og:image:alt', content: 'LoomSpace — a multi-column Fediverse client' },

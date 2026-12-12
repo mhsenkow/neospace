@@ -29,8 +29,49 @@ const scale = ref(1)
 const panX = ref(0)
 const panY = ref(0)
 const showHud = ref(false)
-const zenMode = ref(false)
+const zenMode = ref(
+  typeof sessionStorage !== 'undefined' && sessionStorage.getItem('loomspace-lightbox-zen') === '1',
+)
 const copiedNote = ref('')
+const currentMediaType = computed(
+  () => overlay.lightbox.items[overlay.lightbox.index]?.mediaType || 'image',
+)
+const isVideoSlide = computed(
+  () => currentMediaType.value === 'video' || currentMediaType.value === 'gifv',
+)
+
+watch(zenMode, (on) => {
+  try {
+    sessionStorage.setItem('loomspace-lightbox-zen', on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+})
+
+const openOriginal = () => {
+  const src = overlay.lightbox.src
+  if (src) window.open(src, '_blank', 'noopener,noreferrer')
+}
+
+const saveCurrent = async () => {
+  const src = overlay.lightbox.src
+  if (!src) return
+  try {
+    const res = await fetch(src)
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = src.split('/').pop()?.split('?')[0] || 'media'
+    a.rel = 'noopener'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  } catch {
+    openOriginal()
+  }
+}
 
 const resetTransform = () => {
   scale.value = 1
@@ -473,9 +514,21 @@ const onImgLoad = (e: Event) => {
               Open original
             </a>
           </div>
-          <img
-            v-show="loadState === 'loaded'"
+          <video
+            v-if="isVideoSlide"
             :key="overlay.lightbox.src"
+            class="neo-lightbox__img neo-lightbox__video"
+            :src="overlay.lightbox.src"
+            controls
+            playsinline
+            autoplay
+            @loadeddata="loadState = 'loaded'"
+            @error="loadState = 'error'"
+          />
+          <img
+            v-else
+            v-show="loadState === 'loaded'"
+            :key="`img-${overlay.lightbox.src}`"
             class="neo-lightbox__img"
             :src="overlay.lightbox.src"
             :alt="overlay.lightbox.alt"
@@ -539,6 +592,12 @@ const onImgLoad = (e: Event) => {
           @click="resetTransform"
         >
           Reset
+        </button>
+        <button type="button" class="neo-lightbox__tool" aria-label="Open in new tab" @click.stop="openOriginal">
+          Open
+        </button>
+        <button type="button" class="neo-lightbox__tool" aria-label="Save media" @click.stop="saveCurrent">
+          Save
         </button>
       </div>
 

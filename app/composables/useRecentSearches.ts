@@ -14,11 +14,18 @@ export type RecentSearch = { q: string; tab: ExploreSearchTab; at: number }
 
 type Stored = Record<string, RecentSearch[]>
 
+type StoredEnvelope = { v: 1; map: Stored }
+
 function read(): Stored {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : null
-    return parsed && typeof parsed === 'object' ? (parsed as Stored) : {}
+    if (parsed && typeof parsed === 'object') {
+      const env = parsed as Partial<StoredEnvelope> & Stored
+      if (env.v === 1 && env.map && typeof env.map === 'object') return env.map as Stored
+      if (!('v' in env)) return env as Stored
+    }
+    return {}
   } catch {
     return {}
   }
@@ -26,7 +33,8 @@ function read(): Stored {
 
 function write(data: Stored) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    const envelope: StoredEnvelope = { v: 1, map: data }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope))
   } catch {
     // private mode / quota — recents are a convenience
   }

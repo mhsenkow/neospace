@@ -479,6 +479,9 @@ const chromeTitle = computed(() => {
               :class="{ active: notificationsStore.sortOrder === opt.key }"
               @click="selectSort(opt.key)"
             >{{ opt.label }}</button>
+            <p class="sort-menu__hint" role="note">
+              Oldest first reorders what you’ve already loaded — it doesn’t fetch older pages.
+            </p>
           </template>
         </NeoMenu>
 

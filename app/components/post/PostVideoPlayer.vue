@@ -213,7 +213,7 @@ onUnmounted(() => {
       @click.stop
     >
       <span v-if="scrubbing" class="pvp__scrub-tip">
-        {{ fmtTime(currentTime) }} / {{ fmtTime(duration) }}
+        {{ fmtTime(currentTime) }} / −{{ fmtTime(Math.max(0, duration - currentTime)) }} · {{ fmtTime(duration) }}
       </span>
       <span class="pvp__scrub-track">
         <span class="pvp__scrub-fill" :style="{ width: `${progressPct}%` }" />

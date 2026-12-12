@@ -119,14 +119,19 @@ const startPlayback = () => {
         loading="lazy"
         referrerpolicy="strict-origin-when-cross-origin"
       />
-      <a
-        class="preview-card__open"
-        :href="card.url"
-        target="_blank"
-        rel="noopener noreferrer nofollow"
-      >
-        Open on {{ hostname || 'PeerTube' }}
-      </a>
+      <div class="preview-card__embed-actions">
+        <button type="button" class="preview-card__close" @click="playing = false">
+          Close player
+        </button>
+        <a
+          class="preview-card__open"
+          :href="card.url"
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+        >
+          Open on {{ hostname || 'PeerTube' }}
+        </a>
+      </div>
     </div>
   </div>
 
@@ -381,11 +386,33 @@ const startPlayback = () => {
   background: #000;
 }
 
+.preview-card__embed-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  background: var(--neo-bg-secondary);
+}
+
+.preview-card__close {
+  padding: 0.45rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--neo-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--neo-accent);
+  }
+}
+
 .preview-card__open {
   padding: 0.45rem 0.75rem;
   font-size: 0.75rem;
   color: var(--neo-text-muted);
-  background: var(--neo-bg-secondary);
+  background: transparent;
   text-decoration: none;
 
   @media (hover: hover) {

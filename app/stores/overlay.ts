@@ -26,6 +26,8 @@ export type LightboxItem = {
   preview?: string
   /** Dimensions, focal point, blurhash — power-user loupe HUD */
   meta?: LightboxMediaMeta
+  /** Image gallery or inline video/gifv */
+  mediaType?: 'image' | 'video' | 'gifv'
 }
 
 export type LightboxState = {

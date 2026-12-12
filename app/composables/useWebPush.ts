@@ -106,7 +106,9 @@ export function useWebPush() {
     navigator.serviceWorker.ready
       .then((reg) => reg.pushManager.getSubscription())
       .then((sub) => {
-        if (!sub) enabled.value = false
+        if (sub) return
+        enabled.value = false
+        if (accountId && map[accountId]) void disable(accountId)
       })
       .catch(() => {})
   }

@@ -195,14 +195,42 @@ const bookmarkFoldersStore = useBookmarkFoldersStore()
 const activeBookmarkFolderId = ref<string | null>(null)
 const addingFolder = ref(false)
 const newFolderName = ref('')
+const folderCreateError = ref('')
+const folderMenuId = ref<string | null>(null)
+const homeModeAnnounce = ref('')
 
 const submitNewFolder = () => {
+  folderCreateError.value = ''
   const created = bookmarkFoldersStore.createFolder(newFolderName.value)
-  if (created) {
-    activeBookmarkFolderId.value = created.id
+  if (!created) {
+    folderCreateError.value = 'Enter a folder name (max 40 folders).'
+    return
   }
+  activeBookmarkFolderId.value = created.id
   newFolderName.value = ''
   addingFolder.value = false
+}
+
+const renameActiveFolder = () => {
+  const id = folderMenuId.value
+  if (!id) return
+  const next = window.prompt('Rename folder')
+  if (next == null) return
+  bookmarkFoldersStore.renameFolder(id, next)
+  folderMenuId.value = null
+}
+
+const deleteActiveFolder = () => {
+  const id = folderMenuId.value
+  if (!id) return
+  if (!window.confirm('Delete this bookmark folder? Posts stay bookmarked.')) return
+  if (activeBookmarkFolderId.value === id) activeBookmarkFolderId.value = null
+  bookmarkFoldersStore.deleteFolder(id)
+  folderMenuId.value = null
+}
+
+const refreshColumn = () => {
+  void fetchTimeline(true)
 }
 
 const filteredDisplayRows = computed(() => {
@@ -214,6 +242,16 @@ const filteredDisplayRows = computed(() => {
   const idSet = new Set(folder.statusIds)
   return displayRows.value.filter((row) => idSet.has((row.status.reblog || row.status).id))
 })
+
+const isFolderFilterEmpty = computed(
+  () =>
+    props.column.feedType === 'bookmarks' &&
+    !!activeBookmarkFolderId.value &&
+    !isLoading.value &&
+    !error.value &&
+    filteredDisplayRows.value.length === 0 &&
+    displayRows.value.length > 0,
+)
 
 const {
   range: feedWindowRange,
@@ -410,6 +448,10 @@ const homeFeedMode = computed(() => settingsStore.localPreferences.homeFeedMode 
 const setHomeFeedMode = (mode: 'forYou' | 'following') => {
   if (homeFeedMode.value === mode) return
   settingsStore.updateAppearance({ homeFeedMode: mode })
+  homeModeAnnounce.value = mode === 'forYou' ? 'Switched to For you ranking' : 'Switched to Following order'
+  nextTick(() => {
+    scrollContainer.value?.scrollTo({ top: 0, behavior: scrollBehavior() })
+  })
 }
 
 const feedLabel = computed(() => {
@@ -525,6 +567,15 @@ const emptyState = computed((): {
   }
 
   if (feed === 'bookmarks') {
+    if (activeBookmarkFolderId.value) {
+      const folder = bookmarkFoldersStore.folders.find((f) => f.id === activeBookmarkFolderId.value)
+      return {
+        icon: 'bookmark',
+        title: folder ? `“${folder.name}” is empty` : 'Folder is empty',
+        body: 'Open Share on a bookmarked post and choose Save to this folder.',
+        actions: [],
+      }
+    }
     return {
       icon: 'bookmark',
       title: 'Nothing saved yet',
@@ -607,7 +658,16 @@ const openColumnCompose = () => {
 
 /** Tap feed title — scroll to top / jump to new posts (menu is on the chevron). */
 const onFeedTitleClick = () => {
-  if (!scrollContainer.value || scrollContainer.value.scrollTop <= 0) return
+  if (!scrollContainer.value) return
+  if (scrollContainer.value.scrollTop <= 0) {
+    if (pendingNew.value.length) {
+      jumpToNew()
+      return
+    }
+    void triggerHaptic('selection')
+    toastStore.show({ message: 'You’re caught up', duration: 1800 })
+    return
+  }
   if (pendingNew.value.length) {
     jumpToNew()
   } else {
@@ -664,6 +724,7 @@ onUnmounted(() => {
     @drop="onColumnDrop"
   >
     <h2 class="column-title">{{ feedLabel }}</h2>
+    <span class="sr-only" aria-live="polite">{{ homeModeAnnounce }}</span>
 
     <!-- Column Header — drag handle, reorder arrows and close live in ColumnChrome -->
     <ColumnChrome
@@ -838,6 +899,22 @@ onUnmounted(() => {
         </div>
       </template>
       <template #actions>
+        <button
+          type="button"
+          class="neo-chrome-btn column-refresh"
+          :aria-label="isRefreshing || isLoading ? 'Refreshing…' : 'Refresh feed'"
+          :aria-busy="isRefreshing || isLoading || undefined"
+          :disabled="isRefreshing || isLoading"
+          title="Refresh"
+          @pointerdown.stop
+          @click.stop="refreshColumn"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10" />
+            <polyline points="1 20 1 14 7 14" />
+            <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
+          </svg>
+        </button>
         <div
           v-if="showModeSwitch"
           class="column-mode"
@@ -969,22 +1046,33 @@ onUnmounted(() => {
           :class="{ 'is-active': activeBookmarkFolderId === folder.id }"
           role="tab"
           :aria-selected="activeBookmarkFolderId === folder.id"
+          :title="'Click to filter · long-press or right-click to manage'"
           @click="activeBookmarkFolderId = folder.id"
+          @contextmenu.prevent="folderMenuId = folder.id"
+          @pointerdown="(e) => { if (e.button === 0) { /* arm long-press */ } }"
         >
           {{ folder.name }}
           <span v-if="folder.statusIds.length" class="column-folder-chip__count">{{ folder.statusIds.length }}</span>
         </button>
+        <div v-if="folderMenuId" class="column-folder-menu" role="menu">
+          <button type="button" role="menuitem" class="column-folder-chip" @click="renameActiveFolder">Rename</button>
+          <button type="button" role="menuitem" class="column-folder-chip" @click="deleteActiveFolder">Delete</button>
+          <button type="button" role="menuitem" class="column-folder-chip" @click="folderMenuId = null">Cancel</button>
+        </div>
         <form v-if="addingFolder" class="column-folder-form" @submit.prevent="submitNewFolder">
           <input
             v-model="newFolderName"
             type="text"
             class="column-folder-input"
+            :class="{ 'is-invalid': folderCreateError }"
             placeholder="Folder name…"
             maxlength="48"
             aria-label="New bookmark folder name"
-            @keydown.escape="addingFolder = false"
+            :aria-invalid="!!folderCreateError || undefined"
+            @keydown.escape="addingFolder = false; folderCreateError = ''"
           />
           <button type="submit" class="column-folder-chip is-active">Add</button>
+          <span v-if="folderCreateError" class="column-folder-error">{{ folderCreateError }}</span>
         </form>
         <button
           v-else
@@ -1102,6 +1190,14 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- Empty folder filter (bookmarks exist, none in this folder) -->
+      <div v-else-if="isFolderFilterEmpty" class="column-state">
+        <span class="column-state__icon"><NeoIcon name="bookmark" :size="28" :stroke="1.5" /></span>
+        <p class="column-state__title">{{ emptyState.title }}</p>
+        <p>{{ emptyState.body }}</p>
+        <button type="button" class="column-retry" @click="activeBookmarkFolderId = null">Show all saved</button>
+      </div>
+
       <!-- Empty / first-run -->
       <div v-else-if="statuses.length === 0" class="column-state">
         <span class="column-state__icon"><NeoIcon :name="emptyState.icon" :size="28" :stroke="1.5" /></span>
@@ -1133,6 +1229,7 @@ onUnmounted(() => {
           tabindex="0"
           :aria-busy="isLoadingMore || isLoading"
           :aria-label="`${feedLabel} posts`"
+          aria-keyshortcuts="j k l b r Enter o Escape"
           @keydown="onFeedKeydown"
         >
           <template v-if="isFlip">

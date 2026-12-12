@@ -66,6 +66,14 @@ export function useShellAppearance() {
 
   const applyTheme = () => {
     settingsStore.applyLocalAppearance()
+    if (import.meta.client) {
+      void osSchemeTick.value
+      const resolved = resolveTheme(settingsStore.localPreferences.theme)
+      const isDark = resolved === 'dark' || resolved.includes('dark') || document.documentElement.dataset.theme?.includes('dark')
+      void import('~/utils/nativeCapabilities').then(({ syncNativeStatusBar }) =>
+        syncNativeStatusBar(!!isDark),
+      )
+    }
   }
 
   const announceLook = (kind: string, label: string) => {

@@ -566,6 +566,7 @@ const canSwitchPostingAccount = computed(
     !hasMedia.value &&
     !isUploading.value &&
     !props.inReplyToId &&
+    !props.quoteUrl &&
     !hasExtraSegmentDraft.value,
 )
 
@@ -573,6 +574,7 @@ const canSwitchPostingAccount = computed(
 const accountSwitchLockReason = computed(() => {
   if (instancesStore.authenticatedInstances.length < 2) return null
   if (props.inReplyToId) return 'Replies use the account viewing this thread'
+  if (props.quoteUrl) return 'Quotes use the account that resolved this post'
   if (hasMedia.value || isUploading.value) return 'Remove uploaded media to switch posting server'
   if (hasExtraSegmentDraft.value) return 'Finish or clear extra thread parts to switch accounts'
   return null

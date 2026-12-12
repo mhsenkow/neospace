@@ -8,7 +8,7 @@ import type { mastodon } from 'masto'
 import PostVideoPlayer from '~/components/post/PostVideoPlayer.vue'
 import { blurhashGradient, focusToObjectPosition, type MediaFocus } from '~/utils/mediaLoupe'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     items: mastodon.v1.MediaAttachment[]
     /** Inside an opened CW: no gate, grid or carousel */
@@ -27,6 +27,16 @@ const emit = defineEmits<{
   open: [media: mastodon.v1.MediaAttachment]
   reveal: []
 }>()
+
+const onCarouselKeydown = (e: KeyboardEvent) => {
+  if (!props.carousel) return
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  const track = e.currentTarget as HTMLElement | null
+  if (!track) return
+  e.preventDefault()
+  const delta = e.key === 'ArrowRight' ? Math.round(track.clientWidth * 0.85) : -Math.round(track.clientWidth * 0.85)
+  track.scrollBy({ left: delta, behavior: 'smooth' })
+}
 
 type MediaSize = { width?: number | null; height?: number | null; duration?: number | null }
 /** Reserve the box before the image loads: original → small → 16:9 default. */
@@ -97,7 +107,8 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
             v-else
             class="status-media-alt-badge status-media-alt-badge--missing"
             title="No description"
-          >No description</span>
+            aria-label="No description"
+          >!</span>
         </button>
         <PostVideoPlayer
           v-else-if="media.type === 'video' || media.type === 'gifv'"
@@ -127,7 +138,12 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
         <span class="status-media-cw__hint">Tap to reveal</span>
       </button>
       <template v-else>
-        <div :class="carousel ? 'status-media__track' : 'status-media__grid'">
+        <div
+          :class="carousel ? 'status-media__track' : 'status-media__grid'"
+          :tabindex="carousel ? 0 : undefined"
+          :aria-label="carousel ? `Media carousel, ${items.length} items` : undefined"
+          @keydown="onCarouselKeydown"
+        >
           <template v-for="(media, mediaIdx) in items" :key="media.id">
             <button
               v-if="media.type === 'image'"
@@ -153,7 +169,8 @@ const cwBackdropStyle = (items: mastodon.v1.MediaAttachment[]) => {
                 v-else
                 class="status-media-alt-badge status-media-alt-badge--missing"
                 title="No description"
-              >No description</span>
+                aria-label="No description"
+              >!</span>
               <span
                 v-if="carousel"
                 class="status-media__index"

@@ -1347,9 +1347,6 @@ export function useTimelineColumn(opts: UseTimelineColumnOpts) {
     if (el) nextTick(() => setupInfiniteScroll())
   })
 
-  const feedRoot = ref<HTMLElement | null>(null)
-  const { onKeydown: onFeedKeydown } = useFeedKeyboard(feedRoot)
-
   let stopComposedListen: (() => void) | null = null
   let stopDeletedListen: (() => void) | null = null
 

@@ -27,6 +27,7 @@ export interface QuoteStatusPreview {
   avatar?: string | null
   text: string
   spoilerText?: string
+  sensitive?: boolean
   createdAt?: string
   mediaThumb?: string | null
   url?: string | null
@@ -121,6 +122,7 @@ function statusToQuotePreview(
     avatar: q.account.avatar,
     text: plain.slice(0, 280),
     spoilerText: q.spoilerText || undefined,
+    sensitive: !!q.sensitive && !q.spoilerText,
     createdAt: q.createdAt || undefined,
     mediaThumb: firstMedia?.previewUrl || firstMedia?.url || null,
     url: q.url || q.uri,

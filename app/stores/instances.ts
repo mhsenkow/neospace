@@ -806,6 +806,8 @@ export const useInstancesStore = defineStore('instances', {
 
       this.saveToStorage()
 
+      const { purgeBookmarkFolders } = await import('~/stores/bookmarkFolders')
+      purgeBookmarkFolders(instanceId)
       if (loggedOutUserId) {
         const { purgeRecentSearches } = await import('~/composables/useRecentSearches')
         purgeRecentSearches(loggedOutUserId)

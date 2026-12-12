@@ -1508,7 +1508,9 @@ useHead({
               <p>
                 {{
                   postsFindQuery.trim()
-                    ? `No loaded posts match “${postsFindQuery.trim()}”.`
+                    ? profileStore.hasMoreStatuses
+                      ? `No loaded posts match “${postsFindQuery.trim()}”. Load more posts to search further.`
+                      : `No loaded posts match “${postsFindQuery.trim()}”.`
                     : profileTab === 'media'
                       ? 'No media yet.'
                       : profileTab === 'replies'
